@@ -1,0 +1,86 @@
+namespace atlas
+
+priv fn mark(mut st: State, values: [u32], meaning: u8) {
+    st.marks.put(st.v.len(), values, meaning)
+    st.marks.settle(st.v, st.c, st.ix)
+}
+
+priv fn mark_styles(mut st: State, z: f64) -> Vec<u32> {
+    let boxes = Vec.from_fn<f32>(4000) { _i => 0.0f32 }
+    let text = Vec.from_fn<f32>(4000) { _i => 0.0f32 }
+    st.cam.x = st.cam.land.x1 * 0.5
+    st.cam.y = st.cam.land.y1 * 0.5
+    st.cam.z = z
+    st.cam.stop()
+    let p = st.draw(0.0, mut boxes, mut text)
+    let used: Vec<u32> = []
+    for i in 0..p.boxes {
+        let style = boxes[i * STRIDE + 5].to_u32() % 64
+        if style >= MARK_TINT { used.push(style) }
+    }
+    used
+}
+
+const MARKED: str = r#"{"a":1,"b":{"x":1,"y":{"z":2}},"c":[3,{"w":4}]}"#
+
+test "marks reach the row, the card and what is above" {
+    let st = open(MARKED)
+    // Values: 0 root, 1 a, 2 b, 3 x, 4 y, 5 z, 6 c, 7 3, 8 {w}, 9 w. Cards: root, b, y, c, {w}.
+    assert !st.marks.on() && mark_styles(mut st, 1.0).is_empty()
+    let one: [u32; 2] = [5, 99]
+    mark(mut st, one, ADDED)
+    assert st.marks.own == [0u8, 0, ADDED, 0, 0] && st.marks.below == [ADDED, ADDED, 0u8, 0, 0]
+    let two: [u32; 1] = [8]
+    mark(mut st, two, REMOVED)
+    assert st.marks.own == [0u8, 0, ADDED, 0, REMOVED] && st.marks.below == [ADDED | REMOVED, ADDED, 0u8, REMOVED, 0]
+    // A container in an object is a row as well as a card.
+    let three: [u32; 1] = [2]
+    mark(mut st, three, ATTENTION)
+    assert st.marks.own[0] == ATTENTION && st.marks.own[1] == ATTENTION
+}
+
+test "marks are drawn near and far, and a folded card speaks for what it hides" {
+    let st = open(MARKED)
+    let one: [u32; 1] = [5]
+    mark(mut st, one, ADDED)
+    assert mark_styles(mut st, 1.0).contains(MARK_TINT)
+    assert mark_styles(mut st, 0.05).contains(MARK_SOLID) && !mark_styles(mut st, 0.05).contains(MARK_TINT)
+    st.toggle(1, 0.0)
+    let near = mark_styles(mut st, 1.0)
+    assert !near.contains(MARK_TINT) && near.contains(MARK_SOLID) && near.contains(MARK_SIGN)
+    assert mark_styles(mut st, 0.05).contains(MARK_SOLID)
+}
+
+test "mixed marks count as a change, and attention goes first" {
+    assert meaning(ADDED) == 0 && meaning(REMOVED) == 1 && meaning(CHANGED) == 2 && meaning(ATTENTION) == 3
+    assert meaning(ADDED | REMOVED) == 2 && meaning(ADDED | ATTENTION) == 3
+}
+
+test "marks in rows that are cut off show on the line for more rows" {
+    let text = std.bytes.Bytes.new()
+    text.push_byte('[')
+    for i in 0..40u64 {
+        if i > 0 { text.push_byte(',') }
+        text.push_u64(i)
+    }
+    text.push_byte(']')
+    let st = State.new()
+    st.cam.calm = true
+    st.read(text.view_of(), true)
+    while st.read_on(1000, 0.0) < 2.0 {}
+    let early: [u32; 1] = [3]
+    mark(mut st, early, CHANGED)
+    assert st.marks.tail[0] == 0
+    let late: [u32; 1] = [33]
+    mark(mut st, late, REMOVED)
+    assert st.marks.own[0] == CHANGED | REMOVED && st.marks.tail[0] == REMOVED
+}
+
+test "a new text takes the marks away, a new value does not" {
+    let st = open(MARKED)
+    let one: [u32; 1] = [5]
+    mark(mut st, one, ADDED)
+    assert st.edit(1, "77", 0.0) == .None && st.marks.on()
+    st.retype("{\"a\":1}", 0.0)
+    assert st.read_on(1 << 30, 0.0) == 2.0 && !st.marks.on()
+}

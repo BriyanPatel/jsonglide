@@ -1,0 +1,2 @@
+.mark-form { flex: none; display: flex; gap: 8px; padding: 0 16px 12px; } .mark-form input { flex: 1; min-width: 0; height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); }
+@media (pointer: coarse) { .mark-form input { height: 44px; font-size: 16px; } }

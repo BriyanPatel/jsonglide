@@ -1,0 +1,11 @@
+namespace quote
+
+/// Writes a line of text as a JSON string. Answers its length, which may be more than `out` holds.
+@export("quote_line")
+pub fn quote_line(line: [u8], mut out: [u8]) -> u32 {
+    let b = std.bytes.Bytes.new()
+    atlas.encode_string(line, mut b)
+    let from: [u8] = b.view_of()
+    for i in 0..std.num.min(b.len(), out.len()) { out[i] = from[i] }
+    b.len().to_u32()
+}

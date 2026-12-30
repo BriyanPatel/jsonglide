@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>JSONGlide</title>
+<meta name="description" content="Fly through huge JSON files. Turns JSON into a map you can move through. Everything stays in this tab.">
+<meta name="theme-color" content="#f8fbfb">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cstyle%3E.b{fill:%230b2733}.c{fill:%23b01c66}@media(prefers-color-scheme:dark){.b{fill:%23e9f2f5}.c{fill:%23ff78b4}}%3C/style%3E%3Cpath class='b' d='M9.4 0h1.2a0.4 0.4 0 0 1 0.4 0.4v1.2a0.4 0.4 0 0 1 -0.4 0.4h-1.2a0.4 0.4 0 0 1 -0.4 -0.4v-1.2a0.4 0.4 0 0 1 0.4 -0.4z'/%3E%3Cpath class='b' d='M12.4 0h1.2a0.4 0.4 0 0 1 0.4 0.4v1.2a0.4 0.4 0 0 1 -0.4 0.4h-1.2a0.4 0.4 0 0 1 -0.4 -0.4v-1.2a0.4 0.4 0 0 1 0.4 -0.4z'/%3E%3Cpath class='b' d='M9.4 3h1.2a0.4 0.4 0 0 1 0.4 0.4v1.2a0.4 0.4 0 0 1 -0.4 0.4h-1.2a0.4 0.4 0 0 1 -0.4 -0.4v-1.2a0.4 0.4 0 0 1 0.4 -0.4z'/%3E%3Cpath class='b' d='M12.4 3h1.2a0.4 0.4 0 0 1 0.4 0.4v1.2a0.4 0.4 0 0 1 -0.4 0.4h-1.2a0.4 0.4 0 0 1 -0.4 -0.4v-1.2a0.4 0.4 0 0 1 0.4 -0.4z'/%3E%3Cpath class='c' d='M2.95 3h3.1a0.95 0.95 0 0 1 0.95 0.95v3.1a0.95 0.95 0 0 1 -0.95 0.95h-3.1a0.95 0.95 0 0 1 -0.95 -0.95v-3.1a0.95 0.95 0 0 1 0.95 -0.95z'/%3E%3Cpath class='b' d='M2.95 9H6.6a.4 .4 0 0 1 .4 .4V11a1 1 0 0 0 2 0V6.4a.4 .4 0 0 1 .4 -.4H13.05a.95 .95 0 0 1 .95 .95V10A6 6 0 0 1 2 10V9.95A.95 .95 0 0 1 2.95 9z'/%3E%3C/svg%3E">
+<!-- build:style -->
+</head>
+<body data-state="empty">
+<header class="bar">
+  <div class="bar-side">
+    <button class="icon" id="toggle-source" aria-pressed="false" aria-label="Source panel" data-tip="Source panel" data-key="S"><svg viewBox="0 0 20 20"><rect x="2.500" y="3.500" width="15" height="13" rx="2"/><path d="M8 3.500v13M4.800 7h1M4.800 10h1"/></svg></button>
+    <div class="doc"><svg class="logo" viewBox="0 -6 2676.78 376" aria-hidden="true"><path fill="currentColor" d="M190 11.36C190 3.41 193.41 0 201.36 0L228.64 0C236.59 0 240 3.41 240 11.36L240 38.64C240 46.59 236.59 50 228.64 50L201.36 50C193.41 50 190 46.59 190 38.64ZM252 11.36C252 3.41 255.41 0 263.36 0L290.64 0C298.59 0 302 3.41 302 11.36L302 38.64C302 46.59 298.59 50 290.64 50L263.36 50C255.41 50 252 46.59 252 38.64ZM190 73.36C190 65.41 193.41 62 201.36 62L228.64 62C236.59 62 240 65.41 240 73.36L240 100.64C240 108.59 236.59 112 228.64 112L201.36 112C193.41 112 190 108.59 190 100.64ZM252 73.36C252 65.41 255.41 62 263.36 62L290.64 62C298.59 62 302 65.41 302 73.36L302 100.64C302 108.59 298.59 112 290.64 112L263.36 112C255.41 112 252 108.59 252 100.64ZM190 135.36C190 127.41 193.41 124 201.36 124L228.64 124C236.59 124 240 127.41 240 135.36L240 162.64C240 170.59 236.59 174 228.64 174L201.36 174C193.41 174 190 170.59 190 162.64ZM252 135.36C252 127.41 255.41 124 263.36 124L290.64 124C298.59 124 302 127.41 302 135.36L302 162.64C302 170.59 298.59 174 290.64 174L263.36 174C255.41 174 252 170.59 252 162.64ZM0 212.98C0 194.09 8.09 186 26.98 186L95.27 186C106.98 186 112 191.02 112 202.73L112 224A39 39 0 0 0 190 224L190 202.73C190 191.02 195.02 186 206.73 186L275.02 186C293.91 186 302 194.09 302 212.98L302 215A151 151 0 0 1 0 215Z"/><path class="logo-card" d="M0 26.98C0 8.09 8.09 0 26.98 0L85.02 0C103.91 0 112 8.09 112 26.98L112 85.02C112 103.91 103.91 112 85.02 112L26.98 112C8.09 112 0 103.91 0 85.02Z"/><g transform="translate(336 363)"><path fill="currentColor" d="M159.13 6.61C135.07 6.61 113.37 3.73 94.05 -2.03C74.74 -7.8 58.21 -15.76 44.49 -25.93C30.76 -36.1 20 -48.3 12.2 -62.53C5.58 -74.63 1.64 -87.71 0.4 -101.77C0.15 -106.44 2.9 -109.31 7.63 -109.31L79.82 -109.31C84.55 -109.31 88.1 -106.48 89.17 -101.87C90.72 -96.76 92.94 -92.12 95.83 -87.95C100.07 -81.85 105.49 -76.77 112.1 -72.7C118.71 -68.63 126.08 -65.67 134.22 -63.8C142.35 -61.94 151 -61.01 160.15 -61.01C171.33 -61.01 181.5 -62.45 190.65 -65.33C199.8 -68.21 207.17 -72.62 212.77 -78.55C218.36 -84.48 221.16 -92.19 221.16 -101.68C221.16 -107.78 219.97 -113.12 217.6 -117.7C215.22 -122.27 211.5 -126.17 206.41 -129.39C201.33 -132.61 195.23 -135.07 188.11 -136.76L124.05 -152.01C109.14 -155.74 94.73 -159.98 80.84 -164.72C66.94 -169.47 54.65 -175.74 43.98 -183.53C33.3 -191.33 24.83 -201.33 18.56 -213.53C12.29 -225.73 9.15 -240.98 9.15 -259.29C9.15 -275.55 12.54 -290.38 19.32 -303.77C26.1 -317.16 35.93 -328.77 48.81 -338.6C61.69 -348.43 77.28 -356.05 95.58 -361.47C113.88 -366.9 134.39 -369.61 157.1 -369.61C178.45 -369.61 197.77 -367.07 215.05 -361.98C232.34 -356.9 247.34 -349.7 260.05 -340.38C272.76 -331.06 282.76 -319.96 290.04 -307.08C296.17 -296.26 300.07 -284.36 301.77 -271.39C302.22 -266.72 299.6 -263.86 294.87 -263.86L221.66 -263.86C216.94 -263.86 213.56 -266.74 212.78 -271.43C211.41 -276.71 209.03 -281.39 205.65 -285.47C200.73 -291.4 194.04 -296.06 185.57 -299.45C177.09 -302.84 166.93 -304.53 155.06 -304.53C144.56 -304.53 135.07 -303.01 126.59 -299.96C118.12 -296.91 111.51 -292.5 106.76 -286.74C102.02 -280.98 99.65 -274.03 99.65 -265.89C99.65 -259.79 100.92 -254.46 103.46 -249.88C106 -245.3 109.98 -241.41 115.41 -238.19C120.83 -234.97 127.95 -232.34 136.76 -230.31L209.97 -214.04C230.31 -209.63 248.1 -203.02 263.35 -194.21C278.61 -185.4 290.47 -174.04 298.94 -160.15C307.41 -146.25 311.65 -128.8 311.65 -107.78C311.65 -89.14 307.84 -72.7 300.21 -58.47C292.59 -44.23 281.82 -32.28 267.93 -22.62C254.03 -12.96 237.85 -5.68 219.38 -0.76C200.9 4.15 180.82 6.61 159.13 6.61ZM527.21 6.61C492.3 6.61 461.38 -1.02 434.43 -16.27C407.49 -31.52 386.56 -53.21 371.64 -81.34C356.73 -109.48 349.27 -142.86 349.27 -181.5C349.27 -201.16 351.14 -219.38 354.87 -236.15C358.59 -252.93 364.19 -268.35 371.64 -282.42C379.1 -296.48 388.08 -308.94 398.59 -319.79C409.1 -330.63 420.96 -339.7 434.18 -346.99C447.39 -354.27 461.8 -359.86 477.39 -363.76C492.98 -367.66 509.59 -369.61 527.21 -369.61C562.8 -369.61 593.98 -362.07 620.76 -346.99C647.54 -331.9 668.38 -310.38 683.29 -282.42C698.21 -254.46 705.66 -220.82 705.66 -181.5C705.66 -162.18 703.71 -144.13 699.82 -127.36C695.92 -110.58 690.33 -95.24 683.04 -81.34C675.75 -67.45 666.86 -54.99 656.35 -43.98C645.84 -32.96 633.98 -23.73 620.76 -16.27C607.54 -8.81 593.14 -3.14 577.55 0.76C561.96 4.66 545.18 6.61 527.21 6.61ZM527.21 -65.08C536.37 -65.08 544.84 -66.09 552.63 -68.13C560.43 -70.16 567.46 -73.29 573.73 -77.53C580 -81.77 585.68 -87.11 590.76 -93.55C595.85 -99.99 600.17 -107.53 603.73 -116.17C607.29 -124.81 610 -134.56 611.86 -145.4C613.73 -156.25 614.66 -168.28 614.66 -181.5C614.66 -207.94 611.1 -229.8 603.98 -247.08C596.87 -264.37 586.78 -277.16 573.73 -285.47C560.68 -293.77 545.18 -297.92 527.21 -297.92C518.4 -297.92 510.18 -296.91 502.56 -294.87C494.93 -292.84 487.9 -289.71 481.46 -285.47C475.02 -281.23 469.26 -275.89 464.17 -269.45C459.09 -263.01 454.85 -255.47 451.46 -246.83C448.07 -238.19 445.45 -228.44 443.58 -217.6C441.72 -206.75 440.79 -194.72 440.79 -181.5C440.79 -155.06 444.34 -133.2 451.46 -115.92C458.58 -98.63 468.66 -85.84 481.71 -77.53C494.76 -69.23 509.93 -65.08 527.21 -65.08ZM758.03 -7.63L758.03 -355.37C758.03 -360.1 760.93 -363 765.66 -363L841.41 -363C846.14 -363 850.59 -360.56 853.14 -356.57L1007.03 -115.57C1009.31 -112 1008.11 -109.82 1003.87 -109.82L1001.27 -109.82C997.03 -109.82 994.44 -112.41 994.44 -116.65L994.44 -355.37C994.44 -360.1 997.33 -363 1002.06 -363L1066.12 -363C1070.85 -363 1073.75 -360.1 1073.75 -355.37L1073.75 -7.63C1073.75 -2.9 1070.85 -0 1066.12 -0L993.93 -0C989.2 -0 984.75 -2.45 982.21 -6.43L829.57 -246.37C828.08 -248.7 828.8 -250.62 831.44 -251.42L833.07 -251.9C835.72 -252.7 837.34 -251.49 837.34 -248.73L837.34 -7.63C837.34 -2.9 834.44 -0 829.71 -0L765.66 -0C760.93 -0 758.03 -2.9 758.03 -7.63ZM1295.21 6.61C1273.18 6.61 1252.5 2.15 1233.18 -6.78C1213.86 -15.7 1196.89 -28.36 1182.26 -44.74C1167.63 -61.12 1156.19 -80.86 1147.95 -103.97C1139.7 -127.07 1135.58 -152.92 1135.58 -181.5C1135.58 -200.59 1137.53 -218.42 1141.42 -234.97C1145.32 -251.52 1150.91 -266.83 1158.2 -280.9C1165.49 -294.96 1174.25 -307.48 1184.48 -318.44C1194.71 -329.39 1206.23 -338.66 1219.06 -346.23C1231.88 -353.79 1245.75 -359.58 1260.67 -363.59C1275.58 -367.6 1291.29 -369.61 1307.78 -369.61C1331.19 -369.61 1351.91 -366.78 1369.94 -361.13C1387.97 -355.47 1403.31 -347.59 1415.97 -337.47C1428.62 -327.36 1438.76 -315.69 1446.38 -302.47C1452.71 -291.49 1457.15 -279.98 1459.7 -267.92C1460.53 -263.28 1458.14 -260.44 1453.41 -260.44L1405.28 -260.44C1400.55 -260.44 1396.79 -263.23 1395.37 -267.79C1392.5 -275.3 1388.1 -282.39 1382.16 -289.05C1374.31 -297.84 1364.19 -305.03 1351.78 -310.61C1339.37 -316.19 1324.87 -318.98 1308.3 -318.98C1297.24 -318.98 1286.86 -317.54 1277.16 -314.67C1267.45 -311.79 1258.59 -307.53 1250.58 -301.89C1242.57 -296.25 1235.35 -289.39 1228.92 -281.32C1222.48 -273.25 1217.1 -264.17 1212.75 -254.07C1208.41 -243.96 1205.11 -232.84 1202.85 -220.71C1200.59 -208.57 1199.47 -195.5 1199.47 -181.5C1199.47 -154.17 1203.89 -130.24 1212.75 -109.7C1221.6 -89.15 1234.1 -73.07 1250.23 -61.45C1266.37 -49.83 1285.21 -44.02 1306.76 -44.02C1319.29 -44.02 1331.42 -46.05 1343.15 -50.11C1354.88 -54.17 1365.49 -60.71 1374.97 -69.74C1384.44 -78.77 1392.09 -90.93 1397.9 -106.22C1403.05 -119.76 1406.27 -136.1 1407.57 -155.26C1407.83 -159.98 1410.02 -160.81 1413.35 -157.45L1424.5 -146.19C1427.82 -142.83 1426.96 -140.77 1422.24 -140.77L1316.26 -140.77C1311.53 -140.77 1308.64 -143.66 1308.64 -148.39L1308.64 -181.04C1308.64 -185.76 1311.53 -188.66 1316.26 -188.66L1459.67 -188.66C1464.4 -188.66 1467.3 -185.76 1467.3 -181.04L1467.3 -7.63C1467.3 -2.9 1464.4 -0 1459.67 -0L1419.22 -0C1414.49 -0 1411.59 -2.9 1411.59 -7.63L1411.59 -75.02C1411.59 -77.16 1412.4 -77.44 1413.73 -75.76L1414.55 -74.73C1415.87 -73.05 1416.18 -70.77 1415.36 -68.73C1408.86 -53.11 1400.44 -39.86 1390.09 -28.98C1379.02 -17.34 1365.61 -8.5 1349.85 -2.46C1334.09 3.59 1315.88 6.61 1295.21 6.61ZM1538.73 -7.63L1538.73 -355.37C1538.73 -360.1 1541.63 -363 1546.36 -363L1590.07 -363C1594.79 -363 1597.69 -360.1 1597.69 -355.37L1597.69 -7.63C1597.69 -2.9 1594.79 -0 1590.07 -0L1546.36 -0C1541.63 -0 1538.73 -2.9 1538.73 -7.63ZM1669.55 -7.63L1669.55 -253.69C1669.55 -258.42 1672.45 -261.32 1677.18 -261.32L1720.89 -261.32C1725.61 -261.32 1728.51 -258.42 1728.51 -253.69L1728.51 -7.63C1728.51 -2.9 1725.61 -0 1720.89 -0L1677.18 -0C1672.45 -0 1669.55 -2.9 1669.55 -7.63ZM1893.4 6.78C1872.86 6.78 1854.31 1.25 1837.76 -9.82C1821.21 -20.89 1808.08 -36.78 1798.37 -57.51C1788.65 -78.24 1783.79 -102.91 1783.79 -131.5C1783.79 -148.46 1785.6 -164.08 1789.22 -178.38C1792.83 -192.67 1798 -205.36 1804.72 -216.43C1811.44 -227.5 1819.29 -236.84 1828.27 -244.47C1837.25 -252.09 1847.3 -257.94 1858.43 -262C1869.55 -266.07 1881.21 -268.1 1893.4 -268.1C1907.41 -268.1 1920.35 -266.07 1932.21 -262C1944.08 -257.93 1954.61 -251.83 1963.81 -243.7C1972.08 -236.41 1978.81 -227.52 1984.02 -217.04C1985.09 -214.78 1984.83 -212.14 1983.33 -210.1L1982.4 -208.85C1980.9 -206.81 1979.98 -207.12 1979.98 -209.65L1979.98 -355.37C1979.98 -360.1 1982.88 -363 1987.6 -363L2031.14 -363C2035.87 -363 2038.77 -360.1 2038.77 -355.37L2038.77 -7.63C2038.77 -2.9 2035.87 -0 2031.14 -0L1987.6 -0C1982.88 -0 1979.98 -2.9 1979.98 -7.63L1979.98 -52.34C1979.98 -54.88 1980.9 -55.18 1982.4 -53.14L1983.33 -51.89C1984.83 -49.85 1985.06 -47.18 1983.94 -44.84C1978.74 -34.61 1972.03 -25.79 1963.81 -18.38C1954.61 -10.08 1944.08 -3.81 1932.21 0.43C1920.35 4.66 1907.41 6.78 1893.4 6.78ZM1912.63 -39.58C1921.32 -39.58 1929.3 -41.02 1936.58 -43.9C1943.85 -46.78 1950.28 -50.89 1955.87 -56.25C1961.45 -61.61 1966.19 -68.02 1970.08 -75.46C1973.97 -82.91 1976.96 -91.35 1979.05 -100.77C1981.13 -110.2 1982.18 -120.27 1982.18 -131C1982.18 -149.06 1979.41 -164.86 1973.89 -178.4C1968.36 -191.95 1960.38 -202.55 1949.94 -210.23C1939.51 -217.9 1927.07 -221.74 1912.63 -221.74C1903.95 -221.74 1896.05 -220.35 1888.94 -217.59C1881.84 -214.82 1875.49 -210.82 1869.91 -205.57C1864.32 -200.32 1859.58 -193.98 1855.69 -186.53C1851.8 -179.08 1848.87 -170.73 1846.89 -161.47C1844.92 -152.22 1843.93 -142.23 1843.93 -131.5C1843.93 -113.44 1846.64 -97.5 1852.05 -83.68C1857.47 -69.85 1865.31 -59.05 1875.57 -51.26C1885.84 -43.48 1898.19 -39.58 1912.63 -39.58ZM2220.55 6.78C2194.67 6.78 2172.1 0.88 2152.83 -10.93C2133.56 -22.74 2118.67 -38.98 2108.16 -59.65C2097.65 -80.33 2092.39 -104 2092.39 -130.66C2092.39 -146.81 2094.34 -161.84 2098.24 -175.74C2102.14 -189.63 2107.74 -202.26 2115.03 -213.61C2122.31 -224.97 2131.19 -234.74 2141.64 -242.93C2152.09 -251.12 2163.96 -257.37 2177.24 -261.66C2190.52 -265.95 2204.89 -268.1 2220.38 -268.1C2237.44 -268.1 2253.5 -265.44 2268.53 -260.13C2283.56 -254.82 2296.67 -246.34 2307.85 -234.7C2319.04 -223.06 2327.6 -207.58 2333.54 -188.26C2338.93 -170.67 2341.32 -149.35 2340.68 -124.28C2340.51 -119.6 2337.51 -116.73 2332.78 -116.73L2140.61 -116.73C2135.88 -116.73 2132.99 -119.63 2132.99 -124.36L2132.99 -147.12C2132.99 -151.85 2135.88 -154.74 2140.61 -154.74L2277.07 -154.74C2281.8 -154.74 2284.4 -157.65 2283.93 -162.39C2282.8 -171.28 2280.91 -179.17 2278.26 -186.06C2274.87 -194.86 2270.44 -202.02 2264.96 -207.55C2259.49 -213.07 2253.06 -217.16 2245.67 -219.81C2238.28 -222.46 2229.85 -223.79 2220.38 -223.79C2210.22 -223.79 2201.2 -222.32 2193.3 -219.39C2185.4 -216.45 2178.78 -212.19 2173.42 -206.61C2168.06 -201.02 2163.66 -194.45 2160.21 -186.88C2156.77 -179.32 2154.26 -170.74 2152.68 -161.15C2151.1 -151.55 2150.31 -141.39 2150.31 -130.66C2150.31 -112.7 2152.59 -96.7 2157.17 -82.65C2161.74 -68.59 2169.19 -57.56 2179.51 -49.55C2189.84 -41.54 2203.69 -37.53 2221.06 -37.53C2236.62 -37.53 2249.56 -40.77 2259.89 -47.25C2267.63 -52.12 2273.45 -57.82 2277.35 -64.37C2279.38 -68.6 2283.51 -71.2 2288.24 -71.2L2331.77 -71.2C2336.5 -71.2 2338.74 -68.35 2337.66 -63.72C2334.58 -53.04 2329 -42.91 2320.92 -33.31C2310.98 -21.5 2297.56 -11.87 2280.66 -4.41C2263.76 3.05 2243.73 6.78 2220.55 6.78Z"/><path class="logo-card" d="M1660.12 -345.05C1660.12 -359.75 1666.42 -366.05 1681.12 -366.05L1716.95 -366.05C1731.65 -366.05 1737.94 -359.75 1737.94 -345.05L1737.94 -309.22C1737.94 -294.52 1731.65 -288.23 1716.95 -288.23L1681.12 -288.23C1666.42 -288.23 1660.12 -294.52 1660.12 -309.22Z"/></g></svg><strong id="name">JSONGlide</strong><span id="edited" hidden>Edited</span><button class="origin" id="origin" popovertarget="origin-note" hidden></button></div>
+    <div class="switch views" id="views" role="radiogroup" aria-label="View" hidden></div>
+  </div>
+  <form class="find" id="find" role="search">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.800" cy="8.800" r="5.300"/><path d="m13 13 4 4"/></svg>
+    <input id="query" type="text" placeholder="Search, or a path like $.route[0]" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search" spellcheck="false" aria-label="Search keys and values, or go to a path">
+    <button class="icon small" type="button" id="clear" aria-label="Clear the search" hidden><svg viewBox="0 0 20 20"><path d="m5.500 5.500 9 9M14.500 5.500l-9 9"/></svg></button>
+    <div class="find-more">
+    <output id="found" for="query"></output>
+    <select id="scope" aria-label="Search in"><option value="0">Keys and values</option><option value="1">Keys</option><option value="2">Values</option></select>
+    <button class="icon small" type="button" id="prev" aria-label="Previous result" data-tip="Previous result" data-key="Shift Enter" disabled><svg viewBox="0 0 20 20"><path d="m5 12 5-5 5 5"/></svg></button>
+    <button class="icon small" type="button" id="next" aria-label="Next result" data-tip="Next result" data-key="Enter" disabled><svg viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg></button>
+    </div>
+  </form>
+  <div class="bar-side end">
+    <button class="text" id="open">Open</button>
+    <button class="text" id="arrange" popovertarget="arrange-menu" aria-haspopup="menu">Arrange</button>
+    <button class="text" id="save" popovertarget="save-menu" aria-haspopup="menu">Save</button>
+    <button class="text" id="tools" popovertarget="tools-menu" aria-haspopup="menu" hidden>Tools</button>
+    <button class="icon" id="theme" aria-label="Theme" data-tip="Light or dark"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.500"/><path d="M10 3.500a6.500 6.500 0 0 1 0 13z" class="solid"/></svg></button>
+    <button class="icon" id="help" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts" data-key="?"><svg viewBox="0 0 20 20"><path d="M7.300 7.600a2.700 2.700 0 1 1 4.200 2.200c-.9.600-1.500 1.100-1.500 2.200M10 14.800v.1"/></svg></button>
+    <button class="icon" id="more" popovertarget="more-menu" aria-haspopup="dialog" aria-label="Menu"><svg viewBox="0 0 20 20"><path d="M3.500 6h13M3.500 10h13M3.500 14h13"/></svg></button>
+  </div>
+</header>
+
+<!-- On small and on touch screens: what has no room in the bar, and what elsewhere needs a key. -->
+<div class="menu more" id="more-menu" popover role="dialog" aria-label="Menu">
+  <div class="grab" aria-hidden="true"></div>
+  <div class="pages" id="pages">
+    <section data-page="first">
+      <header class="about"><div><strong id="more-name"></strong><span id="more-edited" hidden>Edited</span></div><span id="more-facts"></span></header>
+      <div class="origin-text" id="more-origin" hidden></div>
+      <div class="switch views for-compact" id="more-views" role="radiogroup" aria-label="View" hidden></div>
+      <button data-act="open" class="for-narrow">Open a file</button>
+      <button data-to="save" class="for-narrow">Save<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+      <button data-to="arrange" class="for-compact">Arrange<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+      <button data-to="tools" class="for-compact" id="more-tools" hidden>Tools<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+      <hr class="for-compact">
+      <div class="pair">
+        <button data-act="undo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 4 4 7.500 7.500 11M4.500 7.500h7a4.300 4.300 0 0 1 0 8.600H8"/></svg>Undo</button>
+        <button data-act="redo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.500 4 16 7.500 12.500 11M15.500 7.500h-7a4.300 4.300 0 0 0 0 8.600H12"/></svg>Redo</button>
+      </div>
+      <hr>
+      <button data-act="theme"><span id="more-theme"></span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.500"/><path d="M10 3.500a6.500 6.500 0 0 1 0 13z" class="solid"/></svg></button>
+      <button data-act="help">Gestures and keys<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.300 7.600a2.700 2.700 0 1 1 4.200 2.200c-.9.600-1.500 1.100-1.500 2.200M10 14.800v.1"/></svg></button>
+    </section>
+  </div>
+</div>
+
+<div class="menu" id="arrange-menu" popover role="menu" aria-label="Arrange">
+  <button role="menuitem" data-do="fold-all">Fold to the top level<kbd>1</kbd></button>
+  <button role="menuitem" data-do="fold-two">Fold to the second level<kbd>2</kbd></button>
+  <button role="menuitem" data-do="unfold-all">Unfold everything<kbd>9</kbd></button>
+  <hr>
+  <button role="menuitem" data-do="format">Indent the source</button>
+  <button role="menuitem" data-do="minify">Remove white space from the source</button>
+</div>
+<div class="menu" id="tools-menu" popover role="menu" aria-label="Tools"></div>
+<div class="menu note origin-text" id="origin-note" popover role="dialog" aria-label="About this file"></div>
+<div class="menu" id="save-menu" popover role="menu" aria-label="Save">
+  <button role="menuitem" data-save="json" id="save-json">JSON file<kbd data-mod="S" data-home="json"></kbd></button>
+  <hr>
+  <button role="menuitem" data-save="png-view">Picture of this part of the map<small>PNG</small></button>
+  <button role="menuitem" data-save="png-all">Picture of the whole map<small>PNG</small></button>
+  <button role="menuitem" data-save="svg">Drawing of the whole map<small>SVG</small></button>
+</div>
+
+<main class="work">
+  <section class="source" id="source" aria-label="Source" hidden>
+    <div class="source-scroll" id="source-scroll" tabindex="-1">
+      <div class="source-size" id="source-size">
+        <div class="gutter" id="gutter" aria-hidden="true"></div>
+        <pre class="code" id="code" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="JSON source" spellcheck="false" autocapitalize="off" autocorrect="off"></pre>
+        <div class="lines" id="lines" hidden></div>
+      </div>
+    </div>
+    <button class="source-fault" id="source-fault" hidden></button>
+    <p class="source-note" id="source-note" hidden>This file is too large to type in. Double-click a value on the map to edit it.</p>
+    <div class="grip" id="grip" role="separator" aria-orientation="vertical" aria-label="Width of the source panel" tabindex="0"></div>
+  </section>
+
+  <section class="map" id="map" tabindex="0" role="application" aria-label="Map" aria-describedby="map-help">
+    <canvas id="canvas"></canvas>
+    <p id="map-help" class="sr">Arrow keys move between cards and rows. Space folds a card. Enter edits a value. Question mark lists all keys.</p>
+
+    <div class="notice" id="notice" role="status" hidden>
+      <div><strong id="notice-text"></strong><span id="notice-place"></span></div>
+      <button class="text" id="notice-go">Show in source</button>
+    </div>
+
+    <aside class="card" id="inspector" aria-label="Selected value" hidden>
+      <div class="card-head" id="card-head">
+        <div class="grab" aria-hidden="true"></div>
+        <nav class="crumbs" id="crumbs" aria-label="Path"></nav>
+        <div class="kind"><span id="kind"></span><span id="kind-more"></span></div>
+        <button class="icon" id="dismiss" aria-label="Close the details"><svg viewBox="0 0 20 20"><path d="m5.500 5.500 9 9M14.500 5.500l-9 9"/></svg></button>
+      </div>
+      <pre id="value" tabindex="0"></pre>
+      <p class="repeat" id="repeat" hidden>This key appears more than once in its object. All copies are kept, but most programs read only the last one.</p>
+      <div class="acts">
+        <button class="text strong" id="edit">Edit<kbd>Enter</kbd></button>
+        <button class="text" id="fold"></button>
+        <button class="text" id="copy-value">Copy value</button>
+        <button class="text" id="copy-path">Copy path</button>
+      </div>
+    </aside>
+
+    <form class="inline" id="inline" hidden>
+      <textarea id="inline-text" rows="1" aria-label="New value" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="done"></textarea>
+      <div class="inline-foot">
+        <div class="switch" role="radiogroup" aria-label="Store as">
+          <label><input type="radio" name="as" value="text">Text</label><label><input type="radio" name="as" value="json">Number, true, false or null</label>
+        </div>
+        <span class="inline-error" id="inline-error" role="alert"></span>
+        <div class="inline-acts"><button class="text" type="button" id="inline-cancel">Cancel</button><button class="text strong" type="submit">Done</button></div>
+      </div>
+    </form>
+
+    <div class="mini away" id="mini" aria-hidden="true"></div>
+
+    <div class="stage" id="stage" hidden></div>
+
+    <div class="sheet" id="empty">
+      <svg class="chart" id="chart" viewBox="0 0 620 640" aria-hidden="true"></svg>
+      <div class="sheet-in">
+        <h1>Open a JSON file and see its shape</h1>
+        <p><span class="for-mouse">Drop a file anywhere on this page or paste text.</span><span class="for-touch">Choose a file or paste text.</span> It is read in this tab and sent nowhere. <span id="also" hidden></span></p>
+        <div class="row"><button class="text strong big" id="choose">Choose a file</button><button class="text big" id="write">Type or paste</button></div>
+        <h2>Or start from a sample</h2>
+        <ul class="samples" id="samples"></ul>
+      </div>
+    </div>
+
+    <div class="sheet" id="refused" hidden>
+      <div class="sheet-in">
+        <h1 id="refused-title"></h1>
+        <p id="refused-place"></p>
+        <pre class="excerpt" id="excerpt"></pre>
+        <div class="row"><button class="text strong big" id="refused-go">Fix it in the source</button><button class="text strong big" id="refused-save" hidden>Save the text with your changes</button><span class="row" id="refused-as"></span><button class="text big" id="refused-open">Open another file</button></div>
+      </div>
+    </div>
+
+    <div class="busy" id="busy" role="status" hidden><span id="busy-text">Reading</span><progress id="busy-bar" max="1" aria-label="Progress"></progress><button class="text" id="busy-stop" hidden>Stop</button></div>
+  </section>
+
+  <section class="tool" id="tool" tabindex="-1" hidden>
+    <div class="grip" id="tool-grip" role="separator" aria-orientation="vertical" aria-label="Width of the tool panel" tabindex="0"></div>
+    <header class="tool-head" id="tool-head">
+      <div class="grab" aria-hidden="true"></div>
+      <h2 id="tool-title"></h2>
+      <button class="icon small" id="tool-size"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12 5-5 5 5"/></svg></button>
+      <button class="icon small" id="tool-close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.500 5.500 9 9M14.500 5.500l-9 9"/></svg></button>
+    </header>
+    <p class="tool-stale" id="tool-stale" role="status" hidden><span>The document has changed since.</span><button class="text" id="tool-again">Run again</button></p>
+    <div class="tool-busy" id="tool-busy" role="status" hidden><span id="tool-busy-text"></span><progress id="tool-bar" max="1" aria-label="Progress"></progress><button class="text" id="tool-stop">Stop</button></div>
+    <p class="tool-error" id="tool-error" role="alert"></p>
+    <p class="tool-said" id="tool-said" role="status"></p>
+    <div class="tool-legend" id="tool-legend"></div>
+    <div class="tool-body" id="tool-body"></div>
+    <footer class="tool-acts" id="tool-acts"></footer>
+  </section>
+</main>
+
+<footer class="foot">
+  <span id="stats"></span>
+  <span id="said" role="status"></span>
+  <button class="text" id="to-map">Show the map</button>
+  <button class="text" id="details" aria-pressed="false">Details</button>
+  <div class="zoom">
+    <button class="icon small" id="out" aria-label="Zoom out" data-tip="Zoom out" data-key="−"><svg viewBox="0 0 20 20"><path d="M5 10h10"/></svg></button>
+    <button class="text" id="percent" aria-label="Zoom to 100%" data-tip="Zoom to 100%" data-key="0">100%</button>
+    <button class="icon small" id="in" aria-label="Zoom in" data-tip="Zoom in" data-key="+"><svg viewBox="0 0 20 20"><path d="M5 10h10M10 5v10"/></svg></button>
+    <button class="text" id="fit" data-tip="Show the whole map" data-key="F">Fit</button>
+  </div>
+</footer>
+
+<div class="tip" id="tip" role="tooltip" hidden></div>
+<div class="drop" id="drop" hidden><span>Drop to open</span></div>
+<p class="sr" id="speak" aria-live="polite"></p>
+<input type="file" id="file" accept=".json,.geojson,.txt,application/json" hidden>
+
+<dialog id="keys" aria-labelledby="keys-title">
+  <h2 class="for-touch">Gestures</h2>
+  <dl class="for-touch">
+    <div><dt>Drag</dt><dd>Move the map. A quick flick glides on</dd></div>
+    <div><dt>Pinch</dt><dd>Zoom in and out</dd></div>
+    <div><dt>Tap</dt><dd>Select a card or a row, or fold a branch at its round button</dd></div>
+    <div><dt>Double tap</dt><dd>Edit a value, go to a card, or zoom in on empty ground</dd></div>
+    <div><dt>Swipe down</dt><dd>Close the details or a menu, on a narrow screen</dd></div>
+  </dl>
+  <h2 id="keys-title">Keyboard</h2>
+  <dl>
+    <div><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Previous or next row, then card</dd></div>
+    <div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Out to the parent, in to the first child</dd></div>
+    <div><dt><kbd>Space</kbd></dt><dd>Fold or unfold the card</dd></div>
+    <div><dt><kbd>Enter</kbd></dt><dd>Edit a value, or go to a card</dd></div>
+    <div><dt><kbd>/</kbd></dt><dd>Search. Then Enter and Shift Enter step through results</dd></div>
+    <div><dt><kbd>F</kbd></dt><dd>Show the whole map</dd></div>
+    <div><dt><kbd>+</kbd><kbd>−</kbd><kbd>0</kbd></dt><dd>Zoom in, out, to 100%</dd></div>
+    <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>9</kbd></dt><dd>Fold to a level, or unfold everything</dd></div>
+    <div><dt><kbd>C</kbd></dt><dd>Copy the path</dd></div>
+    <div><dt><kbd data-mod="C"></kbd></dt><dd>Copy the value</dd></div>
+    <div><dt><kbd data-mod="Z"></kbd><kbd data-mod="Shift Z"></kbd></dt><dd>Undo, redo</dd></div>
+    <div><dt><kbd data-mod="S"></kbd><kbd data-mod="O"></kbd></dt><dd>Save in the format of the file, open a file</dd></div>
+    <div><dt><kbd>S</kbd></dt><dd>Show or hide the source</dd></div>
+    <div id="keys-views" hidden><dt><kbd>V</kbd></dt><dd>Go to the next view, and back to the map</dd></div>
+    <div><dt><kbd>Esc</kbd></dt><dd>Clear the selection, or close the tool</dd></div>
+  </dl>
+  <form method="dialog"><button class="text strong">Close</button></form>
+</dialog>
+<dialog id="loss" aria-labelledby="loss-title">
+  <h2 id="loss-title"></h2>
+  <div id="loss-options"></div>
+  <p id="loss-error" role="alert"></p>
+  <ul id="loss-notes" aria-live="polite"></ul>
+  <pre id="loss-head" aria-label="How it begins" tabindex="0" hidden></pre>
+  <progress id="loss-busy" max="1" aria-label="Writing" hidden></progress>
+  <form method="dialog"><button class="text">Cancel</button> <button class="text strong" id="loss-save" value="save">Save anyway</button></form>
+</dialog>
+<!-- build:script -->
+</body>
+</html>

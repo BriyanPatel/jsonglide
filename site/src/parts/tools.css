@@ -1,0 +1,29 @@
+.tools { --from: var(--mid); --to: var(--low); overflow-x: clip; }
+.tools h2 + p { margin-top: 18px; }
+/* The line for the terminal: a heavy bar that can be read from far away. */
+.terminal { display: grid; grid-template-columns: minmax(240px, 27%) minmax(0, 1fr); gap: 7vw; align-items: center; margin-bottom: clamp(100px, 11vw, 190px); }
+.command { --rx: 17deg; --ry: -13deg; --rz: 2.5deg; --lean: .4; --t: 30px; --r: 18px; --far: 1.7; }
+.command .lit-face { display: flex; align-items: center; gap: .6em; padding: 1.25em 1.1em 1.25em 1.3em; font: 450 clamp(17px, 2.5vw, 42px)/1.2 var(--mono); letter-spacing: -.03em; }
+.command i { font-style: normal; color: var(--accent); user-select: none; } .command code { flex: 1; font-size: 1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.command .chip { position: relative; z-index: 6; font-family: var(--sans); min-height: 44px; }
+html:not(.js) .command .chip { display: none; }
+
+/* The real picture of VS Code, cut where the editor itself is divided, and opened like a book. The thread runs from
+   the value in the text to the line of the map that leads to the same value. */
+.editor-text { position: relative; z-index: 1; display: grid; grid-template-columns: 1fr minmax(0, 520px); gap: 24px 6vw; align-items: start; } .editor-text h2 + p { margin-top: 6px; }
+.book { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: clamp(48px, 5.5vw, 92px) auto 0; max-width: 1400px; perspective: 2400px; view-timeline: --book block; }
+.leaf { --t: 20px; --r: 12px; --far: 1.5; perspective: none; } .leaf .lit-face { aspect-ratio: .834; } .leaf .lit-face img { width: 200%; max-width: none; }
+.leaf-map .lit-face img { margin-left: -100%; }
+.leaf-text { --rx: 5deg; --ry: 15deg; --lean: -.2; } .leaf-map { --rx: 5deg; --ry: -15deg; --lean: .2; }
+.book, .leaf { transform-style: preserve-3d; } .leaf-text .lit-body { transform-origin: 100% 50%; } .leaf-map .lit-body { transform-origin: 0 50%; }
+.leaf .lit-slab::after { content: ""; position: absolute; z-index: 6; top: 60.7%; height: 2.25px; border-radius: 2px; background: var(--accent); }
+.leaf-text .lit-slab::after { left: 36%; right: -15px; } .leaf-map .lit-slab::after { left: 0; width: 7.6%; }
+@media (prefers-reduced-motion: no-preference) { @supports (animation-timeline: view()) {
+  .leaf .lit-body { animation: open-book linear both; animation-timeline: --book; animation-range: entry 10% cover 46%; }
+  @keyframes open-book { from { transform: rotateX(12deg) rotateY(calc(var(--ry) * 2)); } }
+} }
+@media (max-width: 900px) {
+  .terminal { grid-template-columns: 1fr; gap: 40px; } .command { --t: 16px; --rx: 9deg; --ry: -6deg; --rz: 1.4deg; --r: 13px; } .command .lit-face { font-size: clamp(12.5px, 4.1vw, 26px); padding: 16px 12px 16px 16px; gap: 8px; } .command .chip { padding: 0 11px; font-size: 15px; }
+  .editor-text { position: relative; z-index: 1; display: block; } .editor-text h2 + p { margin-top: 18px; }
+  .book { display: block; } .book, .leaf { transform-style: flat; } .leaf { perspective: 1100px; } .leaf .lit-slab::after { display: none; } .leaf-text { width: 88vw; margin-left: -10px; --ry: 7deg; } .leaf-text .lit-face { aspect-ratio: 1.02; } .leaf-map { width: 84vw; margin: -17vw 0 0 12vw; --ry: -7deg; } .leaf .lit-body { transform-origin: 50% 50%; }
+}

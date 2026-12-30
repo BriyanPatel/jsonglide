@@ -1,0 +1,8 @@
+html { background: linear-gradient(var(--top), var(--mid) 50%, var(--low)) no-repeat fixed var(--mid); }
+.lost { position: relative; min-height: 100svh; width: min(900px, 100% - 2 * var(--gap)); margin-inline: auto; padding-block: 100px 60px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.lost > .mark { position: absolute; top: 22px; left: 0; }
+.lost-map { display: flex; align-items: center; width: 100%; font: 400 15px/1.5 var(--mono); }
+.lost-from { flex: none; width: clamp(140px, 22vw, 270px); font-size: clamp(14px, 1.4vw, 20px); --rx: 17deg; --ry: -13deg; --rz: 2deg; --lean: .3; --t: 24px; --far: 1.6; } .lost-from .lit-face { display: grid; grid-template-columns: auto 1fr; gap: 4px 22px; padding: 12px 18px 16px; } .lost-from b { grid-column: 1 / 3; margin: 0 -18px 4px; padding: 0 18px 9px; border-bottom: 1px solid var(--thin); } .lost-from span { color: var(--ink-2); }
+.lost-road { flex: 1; min-width: 24px; height: 2.25px; background: var(--road); }
+.lost-gap { flex: 0 1 auto; min-width: 0; padding: clamp(16px, 1.8vw, 26px) clamp(18px, 2.2vw, 34px); font-size: clamp(14px, 1.4vw, 20px); border: 1.5px dashed var(--accent); border-radius: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lost h1 { margin: 64px 0 0; font-size: var(--h); font-weight: 500; line-height: 1.04; letter-spacing: -.034em; text-wrap: balance; } .lost > p { margin-top: 18px; max-width: 48ch; color: var(--ink-2); } .lost .row { margin-top: 28px; }

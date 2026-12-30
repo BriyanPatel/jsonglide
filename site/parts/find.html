@@ -1,0 +1,53 @@
+<section class="part find" id="find" data-part="find">
+  <div class="wide">
+    <div class="lead find-lead">
+      <h2>A search across every value</h2>
+      <p>Lantern Head was relit after repairs, but its status still says dark: one value in a register of {{sample_lights}} lights. Two steps find and correct it. The map is live. It can be dragged, and the field also takes a path.</p>
+    </div>
+
+    <div class="bench" id="bench">
+      <x-lit class="lantern seam" aria-hidden="true" data-road-in="top 50% / none">
+        <div class="lantern-dark"><x-picture name="lantern-dark" w="740" h="762"></div>
+        <div class="lantern-lit"><x-picture name="lantern-lit" w="740" h="762"></div>
+      </x-lit>
+      <x-lit class="window" data-road-out="bottom 96% / none">
+        <div class="finder" id="finder" role="search">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.800" cy="8.800" r="5.300"/><path d="m13 13 4 4"/></svg>
+          <input id="query" type="text" placeholder="Search, or a path like $.seas.azores" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search the file, or go to a path">
+          <output id="found" for="query"></output>
+          <button class="icon" type="button" id="prev" aria-label="Previous result" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12 5-5 5 5"/></svg></button>
+          <button class="icon" type="button" id="next" aria-label="Next result" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg></button>
+        </div>
+        <div class="map" data-host="bench" tabindex="0" role="application" aria-label="Map of lights.json. Arrow keys move between values, plus and minus zoom, F shows the whole map.">
+          <div class="still" aria-hidden="true"><x-picture name="bench" w="1100" h="640"></div>
+          <button class="button" type="button" id="start-map">Start the live map</button>
+          <div class="panel" id="panel" hidden>
+            <p class="crumbs" id="crumbs"></p>
+            <div id="edit">
+              <label for="value" id="kind">Value</label>
+              <div class="edit-row"><input id="value" type="text" spellcheck="false" autocomplete="off"><button class="button small" type="button" id="apply">Change it</button></div>
+            </div>
+            <div class="said"><p class="result" id="result" role="status"></p><button class="chip" type="button" id="undo" hidden>Undo</button></div>
+          </div>
+          <div class="zoom" role="group" aria-label="Zoom">
+            <button class="icon" type="button" data-zoom="out" aria-label="Zoom out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10"/></svg></button>
+            <output id="percent">100%</output>
+            <button class="icon" type="button" data-zoom="in" aria-label="Zoom in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M10 5v10"/></svg></button>
+            <button class="word" type="button" data-zoom="fit">Fit</button>
+          </div>
+        </div>
+      </x-lit>
+      <ol class="tasks">
+        <li><button type="button" data-try="find"><b>Find the dark light</b><span>Searches every key and value for “dark”.</span></button></li>
+        <li><button type="button" data-try="fix"><b>Set it to lit</b><span>Types the new value and applies it.</span></button></li>
+      </ol>
+      <figure class="diff" id="diff">
+        <pre id="diff-lines"><del>"status": "dark",</del>
+<ins>"status": "lit",</ins></pre>
+        <figcaption id="diff-text" role="status">Only the value is replaced. Every other byte of the file stays as it was.</figcaption>
+        <div class="row" id="after" hidden><button class="button small" type="button" id="download">Download the file</button><button class="button small plain" type="button" id="again">Start over</button></div>
+      </figure>
+      <p class="fine map-off">The live map needs JavaScript and WebGL 2, which are not available here.</p>
+    </div>
+  </div>
+</section>

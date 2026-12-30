@@ -1,0 +1,591 @@
+/// One open document and everything a person can do to it.
+namespace atlas
+
+/// One change of the text: at `at`, `old` became `new`.
+pub struct Change {
+    pub at: u64
+    pub old: Vec<u8>
+    pub new: Vec<u8>
+    /// The value that was edited on the map, or `NONE` for a change of the text.
+    pub value: u32
+    pub when: f64
+}
+
+pub struct State {
+    /// The text the map shows. Always valid JSON.
+    pub src: Vec<u8>
+    /// Text that is not valid (yet), while the map still shows the last good one.
+    pub draft: Vec<u8>
+    pub broken: bool
+    pub fault: Fault
+    pub fault_at: u64
+    pub ready: bool
+    /// Another number whenever values may have other numbers than before.
+    pub version: u32
+    pub v: Values
+    pub c: Cards
+    pub m: Motion
+    pub ix: Index
+    pub cam: Camera
+    pub find: Finder
+    pub rows: Rows
+    pub dups: u64
+    pub max_depth: u32
+    pub sel: u32
+    pub hover: u32
+    pub hover_part: u32
+    // Reading in progress.
+    pub next_src: Vec<u8>
+    pub next_v: Values
+    pub p: Parser
+    pub fresh: bool
+    /// Whether the text is JSON Lines, and what is known of its lines.
+    pub ln: Lines
+    pub next_ln: Lines
+    pub how: How
+    /// True from [[State.read]] until the text is taken over or refused.
+    pub reading: bool
+    pub undo: Vec<Change>
+    pub redo: Vec<Change>
+    // Scratch space kept between frames.
+    pub seen: Vec<u32>
+    pub dust: Vec<u32>
+    /// How much coarser than the screen the last frame had to be, 1 for not at all.
+    pub coarse: f64
+    pub marks: Marks
+    pub views: Views
+    /// A file waiting to be taken by the host.
+    pub outbox: Vec<u8>
+}
+
+pub fn State.new() -> State {
+    State {
+        src: [], draft: [], broken: false, fault: .None, fault_at: 0, ready: false, version: 0,
+        v: Values.new(), c: Cards.new(), m: Motion.new(), ix: Index.new(), cam: Camera.new(), find: Finder.new(), rows: Rows.new(),
+        dups: 0, max_depth: 0, sel: NONE, hover: NONE, hover_part: 0,
+        next_src: [], next_v: Values.new(), p: Parser.new(), fresh: true, ln: Lines.new(), next_ln: Lines.new(), how: .Json, reading: false, undo: [], redo: [], seen: [], dust: [], coarse: 1.0, marks: Marks.new(), views: Views.new(), outbox: [],
+    }
+}
+
+/// Starts reading new text. `fresh` opens a new document; otherwise it is an edit of this one.
+pub fn State.read(mut st: State, data: [u8], fresh: bool) {
+    st.fresh = fresh
+    st.take(data, if !fresh && st.ln.on { .Lines } else { .Json })
+}
+
+/// Opens a new document that may be JSON Lines.
+pub fn State.read_as(mut st: State, data: [u8], how: How) {
+    st.fresh = true
+    st.take(data, how)
+}
+
+priv fn State.take(mut st: State, data: [u8], how: How) {
+    st.next_src = data.to_vec()
+    st.reading = true
+    st.how = how
+    st.start()
+}
+
+priv fn State.start(mut st: State) {
+    st.next_v = Values.new()
+    st.next_ln = Lines.new()
+    if st.how == .Lines || st.how == .LinesFirst { st.p.begin_lines(st.next_src, mut st.next_v, mut st.next_ln) } else { st.p.begin(st.next_src) }
+}
+
+/// Starts again when the text turns out to be of the other kind. Answers whether it did.
+priv fn State.turn(mut st: State, over: bool) -> bool {
+    let next = if st.how == .LinesFirst && st.next_ln.bad_start() {
+        How.JsonNext
+    } else if over && st.p.fault != .None && (st.how == .JsonNext || (st.how == .JsonFirst && looks_like_lines(st.next_src, st.next_v, st.p))) {
+        How.Lines
+    } else {
+        return false
+    }
+    st.how = next
+    st.start()
+    true
+}
+
+/// Reads to the end what is still being read. A change must start from the text that was handed in
+/// last, or its place in the history would be wrong.
+priv fn State.settle(mut st: State, now: f64) {
+    while st.reading { let _ = st.read_on(1 << 30, now) }
+}
+
+/// Reads on. Answers the share done, or 2.0 when the map is up to date, or 3.0 when refused.
+pub fn State.read_on(mut st: State, budget: u64, now: f64) -> f64 {
+    if !st.reading { return if st.broken || !st.ready { 3.0 } else { 2.0 } }
+    let over = if st.next_ln.on { st.p.step_lines(st.next_src, mut st.next_v, mut st.next_ln, budget) } else { st.p.step(st.next_src, mut st.next_v, budget) }
+    if st.turn(over) { return 0.0 }
+    if !over {
+        return std.f64.min(0.999, st.p.at.to_f64() / st.next_src.len().to_f64())
+    }
+    st.reading = false
+    let text = std.mem.replace(mut st.next_src, [])
+    let values = std.mem.replace(mut st.next_v, Values.new())
+    let lines = std.mem.replace(mut st.next_ln, Lines.new())
+    // A line that breaks while somebody types in it keeps its card, as in JSON.
+    if lines.on && !st.fresh && st.ready && st.p.fault == .None && lines.wrong.len() > st.ln.wrong.len() { st.p.refuse(lines.new_wrong(st.ln)) }
+    if st.fresh {
+        st.undo.clear()
+        st.redo.clear()
+    }
+    if st.p.fault != .None {
+        st.fault = st.p.fault
+        st.fault_at = st.p.fault_at
+        st.broken = true
+        if st.fresh {
+            st.forget()
+            st.ln = move lines
+        }
+        st.draft = move text
+        return 3.0
+    }
+    st.install(move text, move values, move lines, now)
+    2.0
+}
+
+priv fn State.forget(mut st: State) {
+    st.version += 1
+    st.views = Views.new()
+    st.src = []
+    st.v = Values.new()
+    st.c = Cards.new()
+    st.ix = Index.new()
+    st.m = Motion.new()
+    st.ready = false
+    st.sel = NONE
+    st.hover = NONE
+    st.marks = Marks.new()
+    st.find = Finder.new()
+    st.ln = Lines.new()
+}
+
+/// Which old index a new one came from, when `[a, a + del)` was replaced. Things before the change
+/// keep their index and things after it keep their distance from the end.
+priv fn came_from(k: u64, at: u64, old_at: Vec<u32>, new_len: u64, a: u64, del: u64, delta: i64) -> u32 {
+    if k < old_at.len() && at < a && old_at[k].to_u64() == at { return k.to_u32() }
+    let j = k.to_i64() - (new_len.to_i64() - old_at.len().to_i64())
+    if j < 0 { return NONE }
+    let o = old_at[j.to_u64()].to_u64()
+    if o >= a + del && o.to_i64() + delta == at.to_i64() { j.to_u32() } else { NONE }
+}
+
+priv fn State.install(mut st: State, move text: Vec<u8>, move values: Values, move lines: Lines, now: f64) {
+    let cards = Cards.build(text, values, std.mem.replace(mut lines.of, []))
+    let dups = mark_duplicates(text, mut values, cards)
+    let morph = !st.fresh && st.ready && st.c.len() <= MOTION_CAP && cards.len() <= MOTION_CAP
+    let old_sel = st.sel
+    if morph {
+        let a = std.bytes.common_prefix_len(st.src, text)
+        let shorter = std.num.min(st.src.len(), text.len()) - a
+        let tail: u64 = 0
+        while tail < shorter && st.src[st.src.len() - 1 - tail] == text[text.len() - 1 - tail] { tail += 1 }
+        let del = st.src.len() - tail - a
+        let delta = text.len().to_i64() - st.src.len().to_i64()
+        let pose = st.m.pose(st.c, now)
+        let next = Pose.with_capacity(cards.len())
+        let old_at = Vec.from_fn<u32>(st.c.len()) { i => st.v.val_a[st.c.val[i].to_u64()] }
+        let from = Vec.from_fn<u32>(cards.len()) { k => came_from(k, values.val_a[cards.val[k].to_u64()].to_u64(), old_at, cards.len(), a, del, delta) }
+        for k in 0..cards.len() {
+            if from[k] != NONE {
+                let j = from[k].to_u64()
+                // A group starts folded, so it must also be told when it was open.
+                if cards.has(k, GROUP) && st.c.has(j, GROUP) { cards.put_flag(k, FOLDED, false) }
+                cards.flags[k] |= st.c.flags[j] & (FOLDED | ALL_ROWS)
+                if (cards.flags[k] & ALL_ROWS) != 0 { cards.fit(text, values, k) }
+            }
+        }
+        cards.arrange()
+        for k in 0..cards.len() {
+            if from[k] != NONE {
+                let j = from[k].to_u64()
+                next.push(pose.x[j], pose.y[j], pose.vx[j], pose.vy[j], pose.a[j], pose.w[j], pose.h[j])
+            } else {
+                next.push(cards.x[k], cards.y[k], 0.0, 0.0, 0.0, cards.sw[k], cards.sh[k])
+            }
+        }
+        if old_sel != NONE {
+            let kept = NONE
+            for k in 0..values.len() {
+                if came_from(k, values.val_a[k].to_u64(), st.v.val_a, values.len(), a, del, delta) == old_sel { kept = k.to_u32() }
+            }
+            st.sel = kept
+        }
+        if st.cam.calm { st.m.on = false } else { st.m.begin(move next, now) }
+    } else {
+        cards.arrange()
+        st.m = Motion.new()
+        st.sel = NONE
+    }
+    st.hover = NONE
+    st.marks = Marks.new()
+    st.version += 1
+    if st.fresh { st.views = Views.new() }
+    st.src = move text
+    st.ln = move lines
+    st.v = move values
+    st.c = move cards
+    st.dups = dups
+    st.max_depth = st.p.max_depth
+    st.draft = []
+    st.broken = false
+    st.fault = .None
+    st.reindex()
+    let first = !st.ready || st.fresh
+    st.ready = true
+    if first {
+        let z = st.cam.fit_zoom()
+        st.cam.x = (st.cam.land.x0 + st.cam.land.x1) * 0.5
+        st.cam.y = (st.cam.land.y0 + st.cam.land.y1) * 0.5
+        st.cam.z = if st.cam.calm { z } else { z * 0.9 }
+        st.cam.drive = .Rest
+        st.cam.fit(now)
+    }
+    st.search_again()
+}
+
+pub fn State.reindex(mut st: State) {
+    st.ix.build(st.c)
+    if st.marks.on() { st.marks.sift(st.c, st.ix) }
+    st.cam.land = Rect { x0: 0.0, y0: 0.0, x1: st.c.sw[0], y1: st.c.sh[0] }
+}
+
+/// The text the person sees in the panel.
+pub fn State.text(st: State) -> [u8] { if st.broken { st.draft } else { st.src } }
+
+/// Lays the map out again and lets it move there. Card `anchor` keeps its place on the screen.
+priv fn State.rearrange(mut st: State, anchor: u64, now: f64) {
+    let still = st.cam.calm || st.c.len() > MOTION_CAP
+    if still {
+        let x = st.c.x[anchor]
+        let y = st.c.y[anchor]
+        st.c.arrange()
+        st.cam.x += st.c.x[anchor] - x
+        st.cam.y += st.c.y[anchor] - y
+        st.m.on = false
+    } else {
+        let pose = st.m.pose(st.c, now)
+        st.c.arrange()
+        let dx = st.c.x[anchor] - pose.x[anchor]
+        let dy = st.c.y[anchor] - pose.y[anchor]
+        for i in 0..st.c.len() {
+            pose.x[i] += dx
+            pose.y[i] += dy
+        }
+        st.cam.x += dx
+        st.cam.y += dy
+        st.m.begin(move pose, now)
+    }
+    st.cam.stop()
+    st.reindex()
+}
+
+pub fn State.toggle(mut st: State, card: u64, now: f64) {
+    if !st.c.has_kids(card) { return }
+    let fold = !st.c.has(card, FOLDED)
+    st.c.put_flag(card, FOLDED, fold)
+    if fold && st.sel != NONE {
+        // The selection may not stay on something that cannot be seen.
+        let (at, _r) = st.c.place_of(st.v, st.sel.to_u64())
+        if at > card && at < st.c.skip[card].to_u64() { st.sel = if st.c.has(card, GROUP) { NONE } else { st.c.val[card] } }
+    }
+    st.rearrange(card, now)
+}
+
+/// Folds every card at `depth` and unfolds the ones above it. A large depth unfolds everything.
+/// Groups are no level of the document: they stay as they are until everything is folded or unfolded.
+pub fn State.fold_from(mut st: State, depth: u32, now: f64) {
+    if st.c.len() == 0 { return }
+    for i in 0..st.c.len() {
+        if st.c.has(i, GROUP) && depth > 1 && depth != std.u32.MAX { continue }
+        st.c.put_flag(i, FOLDED, st.level(i) >= depth && st.c.has_kids(i))
+    }
+    st.rearrange(0, now)
+    if st.sel != NONE {
+        let (at, _r) = st.c.place_of(st.v, st.sel.to_u64())
+        let up = st.c.visible_holder(at)
+        if up != at { st.sel = if st.c.has(up, GROUP) { NONE } else { st.c.val[up] } }
+    }
+    st.cam.fit(now)
+}
+
+/// How deep a card lies in the document, without the groups.
+pub fn State.level(st: State, card: u64) -> u32 { if st.c.depth[card] > st.c.layers { st.c.depth[card] - st.c.layers } else { std.num.min(st.c.depth[card], 1) } }
+
+pub fn State.show_all_rows(mut st: State, card: u64, now: f64) {
+    st.c.put_flag(card, ALL_ROWS, !st.c.has(card, ALL_ROWS))
+    st.c.fit(st.src, st.v, card)
+    st.rearrange(card, now)
+}
+
+/// Middle of a value's row on the map, and its card.
+pub fn State.spot(st: State, value: u64) -> (f64, f64, u64) {
+    let (card, r) = st.c.place_of(st.v, value)
+    let y = st.c.y[card] + if r == NONE { PORT_Y } else { HEAD + (r.to_f64() + 0.5) * ROW }
+    (st.c.x[card] + st.c.w[card] * 0.5, y, card)
+}
+
+/// Makes a value visible: unfolds what hides it, then brings the camera to it when it is out of
+/// sight or too small to read. `far` asks for a reading zoom.
+pub fn State.reveal(mut st: State, value: u64, far: bool, now: f64) {
+    let (card, r) = st.c.place_of(st.v, value)
+    let changed = false
+    let top = card
+    let k = st.c.up[card]
+    while k != NONE {
+        if st.c.has(k.to_u64(), FOLDED) {
+            st.c.put_flag(k.to_u64(), FOLDED, false)
+            top = k.to_u64()
+            changed = true
+        }
+        k = st.c.up[k.to_u64()]
+    }
+    if r != NONE && r.to_u64() >= st.c.open_rows(card) {
+        st.c.put_flag(card, ALL_ROWS, true)
+        st.c.fit(st.src, st.v, card)
+        changed = true
+    }
+    if changed { st.rearrange(top, now) }
+    let (x, y, _c) = st.spot(value)
+    let z = st.cam.z
+    if z < 0.8 && far { z = 1.0 }
+    let view = st.cam.view()
+    view.x1 -= st.cam.cover / st.cam.z
+    view.y1 -= st.cam.cover_low / st.cam.z
+    let mx = (view.x1 - view.x0) * 0.14
+    let my = (view.y1 - view.y0) * 0.16
+    let w = st.c.w[card] * 0.5
+    let inside = x - w > view.x0 + mx * 0.3 && x + w < view.x1 - mx * 0.3 && y > view.y0 + my && y < view.y1 - my
+    if z == st.cam.z && inside && st.cam.drive != .Fly { return }
+    if !far && z == st.cam.z {
+        // A step with the keyboard moves the view only as much as it must.
+        let hw = (view.x1 - view.x0) * 0.5 - mx * 0.3 - w
+        let hh = (view.y1 - view.y0) * 0.5 - my
+        let side = st.cam.cover * 0.5 / z
+        let gx = side + if hw <= 0.0 { x } else { std.f64.clamp(st.cam.x - side, x - hw, x + hw) }
+        let low = st.cam.cover_low * 0.5 / z
+        let gy = low + if hh <= 0.0 { y } else { std.f64.clamp(st.cam.y - low, y - hh, y + hh) }
+        st.cam.fly(gx, gy, z, now)
+        return
+    }
+    st.cam.fly(x + st.cam.cover * 0.5 / z, y + st.cam.cover_low * 0.5 / z, z, now)
+}
+
+/// Moves the selection: 0 up, 1 down, 2 left (outwards), 3 right (inwards).
+pub fn State.walk(mut st: State, dir: u32, now: f64) {
+    if !st.ready { return }
+    if st.sel == NONE {
+        st.sel = 0
+        st.reveal(0, true, now)
+        return
+    }
+    let (card, r) = st.c.place_of(st.v, st.sel.to_u64())
+    let rows = st.c.rows[card].to_u64()
+    let goal = st.sel
+    if dir == 0 {
+        if r != NONE {
+            goal = if r == 0 { st.c.val[card] } else { st.c.row_value(st.v, card, r.to_u64() - 1).to_u32() }
+        } else if st.c.prev[card] != NONE {
+            goal = st.c.val[st.c.prev[card].to_u64()]
+        } else if st.c.up[card] != NONE {
+            let before = st.c.item_before(card)
+            goal = st.c.val[if before == NONE { st.c.outer(card) } else { before }.to_u64()]
+        }
+    } else if dir == 1 {
+        let next = if r == NONE { 0u64 } else { r.to_u64() + 1 }
+        if next < rows {
+            goal = st.c.row_value(st.v, card, next).to_u32()
+        } else {
+            goal = st.next_card(card)
+        }
+    } else if dir == 2 {
+        if r != NONE {
+            goal = st.c.val[card]
+        } else if st.c.outer(card) != NONE {
+            goal = st.c.val[st.c.outer(card).to_u64()]
+        }
+    } else {
+        // Only an object lists its containers as rows, and those rows lead to their card.
+        if st.c.has(card, FOLDED) {
+            st.toggle(card, now)
+        } else if st.c.has_kids(card) {
+            goal = st.c.val[card + 1]
+        }
+    }
+    if goal == st.sel { return }
+    st.sel = goal
+    st.reveal(goal.to_u64(), false, now)
+}
+
+/// The next sibling card, or the next sibling of the nearest ancestor that has one.
+priv fn State.next_card(st: State, card: u64) -> u32 {
+    let k = card
+    while st.c.up[k] != NONE {
+        let after = st.c.skip[k]
+        if after.to_u64() < st.c.len() && st.c.up[after.to_u64()] == st.c.up[k] { return st.c.val[after.to_u64()] }
+        k = st.c.up[k].to_u64()
+    }
+    st.sel
+}
+
+/// What lies under a point of the view.
+@derive(Copy)
+pub struct Probe {
+    pub value: u32
+    /// 0 nothing, 1 the head of a card, 2 a row, 3 the fold knob, 4 the "more" line, 5 a group.
+    pub part: u32
+    pub card: u32
+}
+
+pub fn State.probe(st: State, sx: f64, sy: f64) -> Probe {
+    let none = Probe { value: NONE, part: 0, card: NONE }
+    if !st.ready { return none }
+    let (x, y) = st.cam.to_map(sx, sy)
+    let slack = 2.0 / st.cam.z
+    let i = st.ix.at_point(st.c, x, y, std.f64.max(slack, 10.0))
+    if i == NONE { return none }
+    let c = i.to_u64()
+    let knob_x = st.c.x[c] + st.c.w[c]
+    let knob_y = st.c.y[c] + PORT_Y
+    if st.c.has_kids(c) && st.cam.z > 0.24 && (x - knob_x).abs() < 12.0 && (y - knob_y).abs() < 12.0 {
+        return Probe { value: st.c.val[c], part: if st.c.has(c, GROUP) { 5 } else { 3 }, card: i }
+    }
+    let grace = if st.cam.z < 0.3 { slack } else { 0.0 }
+    if x < st.c.x[c] - grace || x > knob_x + grace || y < st.c.y[c] - grace || y > st.c.y[c] + st.c.h[c] + grace { return none }
+    if st.c.has(c, GROUP) { return Probe { value: st.c.val[c], part: 5, card: i } }
+    let at = y - st.c.y[c] - HEAD
+    if at < 0.0 || st.cam.z < 0.2 { return Probe { value: st.c.val[c], part: 1, card: i } }
+    let r = (at / ROW).floor().to_u64()
+    if r < st.c.open_rows(c) { return Probe { value: st.c.row_value(st.v, c, r).to_u32(), part: 2, card: i } }
+    if st.c.rows[c].to_u64() > ROW_CAP + 1 && r == st.c.open_rows(c) && st.c.has_more(c) { return Probe { value: st.c.val[c], part: 4, card: i } }
+    Probe { value: st.c.val[c], part: 1, card: i }
+}
+
+priv fn State.search_again(mut st: State) {
+    if !st.find.on { return }
+    st.find.at = 0
+    st.find.hits.clear()
+    st.find.current = NONE
+}
+
+/// Replaces a simple value on the map with other simple JSON text. Answers what is wrong with it.
+pub fn State.edit(mut st: State, value: u64, text: [u8], now: f64) -> Fault {
+    st.settle(now)
+    if st.broken || !st.ready { return .WantValue }
+    if value >= st.v.len() || st.v.is_container(value) { return .WantValue }
+    if text.len() == 0 { return .Empty }
+    let (_k, t) = scan_scalar(text, 0)
+    if t.fault != .None { return t.fault }
+    if t.end != text.len() { return .ExtraData }
+    let a = st.v.val_a[value].to_u64()
+    let b = st.v.val_b[value].to_u64()
+    if st.src[a..b].eq(text) { return .None }
+    if st.src.len() + text.len() > MAX_BYTES { return .TooBig }
+    let was: Vec<u8> = st.src[a..b].to_vec()
+    st.redo.clear()
+    st.undo.push(Change { at: a, old: move was, new: text.to_vec(), value: value.to_u32(), when: now })
+    st.put_scalar(value, text, now)
+    .None
+}
+
+/// Swaps the text of a simple value and moves everything after it, without reading it all again.
+priv fn State.put_scalar(mut st: State, value: u64, text: [u8], now: f64) {
+    let a = st.v.val_a[value].to_u64()
+    let b = st.v.val_b[value].to_u64()
+    swap_bytes(mut st.src, a, b - a, text)
+    let delta = text.len().to_i64() - (b - a).to_i64()
+    let (kind, t) = scan_scalar(text, 0)
+    st.v.kind[value] = (st.v.kind[value] & (KEY_ESC | DUP_KEY)) | kind | if t.esc { VAL_ESC } else { 0 }
+    st.v.val_b[value] = moved(st.v.val_b[value], delta)
+    let k = st.v.up[value]
+    while k != NONE {
+        st.v.val_b[k.to_u64()] = moved(st.v.val_b[k.to_u64()], delta)
+        k = st.v.up[k.to_u64()]
+    }
+    for i in value + 1..st.v.len() {
+        if st.v.has_key(i) {
+            st.v.key_a[i] = moved(st.v.key_a[i], delta)
+            st.v.key_b[i] = moved(st.v.key_b[i], delta)
+        }
+        st.v.val_a[i] = moved(st.v.val_a[i], delta)
+        st.v.val_b[i] = moved(st.v.val_b[i], delta)
+    }
+    st.ln.shift(a, delta)
+    let (card, _r) = st.c.place_of(st.v, value)
+    let w = st.c.w[card]
+    st.c.name(st.src, st.v, card)
+    st.c.fit(st.src, st.v, card)
+    if st.c.w[card] != w { st.rearrange(card, now) }
+    st.search_again()
+}
+
+@inline
+priv fn moved(x: u32, by: i64) -> u32 { (x.to_i64() + by).to_u32() }
+
+priv fn swap_bytes(mut d: Vec<u8>, at: u64, del: u64, put: [u8]) {
+    let n = d.len()
+    if put.len() > del {
+        let more = put.len() - del
+        d.reserve(more)
+        for _i in 0..more { d.push(0) }
+        d.copy_within(at + put.len(), at + del, n - at - del)
+    } else if put.len() < del {
+        d.copy_within(at + put.len(), at + del, n - at - del)
+        d.truncate(n - (del - put.len()))
+    }
+    for i in 0..put.len() { d[at + i] = put[i] }
+}
+
+/// Takes the whole text after an edit in the panel. Typing within a second is one undo step.
+/// The caller then runs [[State.read_on]].
+pub fn State.retype(mut st: State, text: [u8], now: f64) {
+    st.settle(now)
+    let was = st.text()
+    let a = std.bytes.common_prefix_len(was, text)
+    let shorter = std.num.min(was.len(), text.len()) - a
+    let tail: u64 = 0
+    while tail < shorter && was[was.len() - 1 - tail] == text[text.len() - 1 - tail] { tail += 1 }
+    let old: Vec<u8> = was[a..was.len() - tail].to_vec()
+    let new: Vec<u8> = text[a..text.len() - tail].to_vec()
+    if old.len() + new.len() > 0 {
+        st.redo.clear()
+        let joined = false
+        let n = st.undo.len()
+        if n > 0 && old.len() == 0 && new.len() <= 2 {
+            let end = st.undo[n - 1].at + st.undo[n - 1].new.len()
+            if st.undo[n - 1].value == NONE && end == a && now - st.undo[n - 1].when < 1000.0 && st.undo[n - 1].new.len() > 0 {
+                for x in new { st.undo[n - 1].new.push(x) }
+                st.undo[n - 1].when = now
+                joined = true
+            }
+        }
+        if !joined { st.undo.push(Change { at: a, old: move old, new: move new, value: NONE, when: now }) }
+    }
+    st.read(text, false)
+}
+
+/// Steps back (or forward again). Answers 0 for nothing to do, 1 when done, 2 when the text must
+/// now be read with [[State.read_on]].
+pub fn State.step_back(mut st: State, again: bool, now: f64) -> u32 {
+    st.settle(now)
+    let from = if again { st.redo.try_pop() } else { st.undo.try_pop() }
+    let .Some(ch) = move from else { return 0 }
+    let value = ch.value
+    let how: u32 = 1
+    let put: Vec<u8> = if again { ch.new.clone() } else { ch.old.clone() }
+    let del = if again { ch.old.len() } else { ch.new.len() }
+    if value != NONE && !st.broken {
+        st.put_scalar(value.to_u64(), put, now)
+        st.sel = value
+        st.reveal(value.to_u64(), false, now)
+    } else {
+        let text: Vec<u8> = st.text().to_vec()
+        swap_bytes(mut text, ch.at, del, put)
+        st.read(text, false)
+        how = 2
+    }
+    ch.when = 0.0
+    if again { st.undo.push(move ch) } else { st.redo.push(move ch) }
+    how
+}

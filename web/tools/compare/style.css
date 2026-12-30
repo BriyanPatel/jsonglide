@@ -1,0 +1,28 @@
+/* Comparing two files: choosing the second, then the two names, the kinds, one difference and the list. */
+.cmp-choose { display: grid; gap: 14px; padding: 6px 16px 20px; } .cmp-choose p { color: var(--ink-2); text-wrap: pretty; } .cmp-choose > button { justify-self: start; }
+.cmp-slot { display: grid; gap: 7px; justify-items: start; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); } .cmp-slot > span:first-child { color: var(--ink-2); font-size: 12.5px; }
+.cmp-slot b { font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cmp-wait { color: var(--ink-3); }
+.cmp-paste { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); font: 12.5px/1.5 var(--mono); resize: vertical; } .cmp-paste::placeholder { color: var(--ink-3); opacity: 1; font-family: var(--sans); }
+.cmp-names { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1px 10px; padding: 0 10px 12px 16px; } .cmp-names span { color: var(--ink-2); font-size: 12.5px; }
+.cmp-names b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cmp-names button { grid-area: 1 / 3 / 3; }
+.cmp-kinds { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, auto)); gap: 6px; padding: 0 16px 12px; }
+.cmp-kinds button { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 5px; min-height: 40px; padding: 4px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); font-size: 12.5px; }
+.cmp-kinds b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); } .cmp-kinds button { --tone: var(--changed); } .cmp-kinds [data-mark="added"] { --tone: var(--added); } .cmp-kinds [data-mark="removed"] { --tone: var(--removed); }
+.cmp-kinds button[aria-pressed="true"]:not(:disabled) { background: color-mix(in srgb, var(--tone) 11%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 55%, transparent); } .cmp-kinds button[aria-pressed="false"] .sign { opacity: 0.45; }
+.cmp-detail { flex: none; padding: 6px 10px 14px 16px; border-top: 1px solid var(--line-soft); }
+.cmp-step { display: flex; align-items: center; gap: 2px; min-height: 34px; } .cmp-at { flex: 1; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.cmp-path { display: flex; align-items: flex-start; gap: 8px; padding: 2px 6px 9px 0; font: 500 12.5px/16px var(--mono); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; } .cmp-path:empty { display: none; }
+.cmp-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-right: 6px; } .cmp-sides > p { grid-column: 1 / -1; color: var(--ink-2); font-size: 12.5px; } .cmp-sides.none > p { font-size: inherit; }
+.cmp-sides:has(.old.gone) { grid-template-columns: 82px 1fr; } .cmp-sides:has(.new.gone) { grid-template-columns: 1fr 82px; }
+.cmp-side { min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 8px 0 9px 10px; border-radius: 9px; background: var(--press); } .cmp-side > span { color: var(--ink-2); font-size: 12px; } .cmp-side small { color: var(--ink-3); font-size: 12px; } .cmp-side p { color: var(--ink-3); }
+.cmp-side pre { margin: 0; padding-right: 8px; max-height: 168px; overflow: auto; overscroll-behavior: contain; position: relative; font: 12.5px/18px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.cmp-side .t3 { color: var(--number); } .cmp-side .t4 { color: var(--text); } .cmp-side :is(.t1, .t2) { color: var(--bool); } .cmp-side .t0 { color: var(--none); }
+.cmp-side mark { border-radius: 3px; color: inherit; background: color-mix(in srgb, var(--added) 26%, transparent); } .cmp-side.old mark { background: color-mix(in srgb, var(--removed) 24%, transparent); }
+[data-tool="compare"] .list { min-height: 132px; }
+.cmp-more { flex: none; border-top: 1px solid var(--line-soft); } .cmp-more summary { padding: 10px 16px; color: var(--ink-2); font-weight: 500; }
+.cmp-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 4px 16px 14px; } .cmp-options label { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; } .cmp-options select { min-width: 0; max-width: 60%; height: 30px; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); padding: 0 6px; } .cmp-options input { width: 17px; height: 17px; accent-color: var(--accent); }
+.cmp-options p { color: var(--ink-2); font-size: 12.5px; overflow-wrap: anywhere; text-wrap: pretty; }
+@media (pointer: coarse) { .cmp-names button, .cmp-step button { width: 44px; height: 44px; } .cmp-options label, .cmp-more summary { min-height: 44px; } .cmp-options select { height: 44px; } .cmp-options input { width: 22px; height: 22px; } .cmp-more summary { padding: 12px 16px; } .cmp-choose button { min-height: 44px; } .cmp-paste { font-size: 16px; } }
+@media (max-width: 559.98px) { .cmp-names { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 8px; padding: 0 4px 6px 16px; } .cmp-names button { grid-area: 1 / 5; } .cmp-kinds { padding-bottom: 8px; } .cmp-kinds button { min-height: 44px; }
+  /* Half way up the sheet the room goes to the difference that is shown. */
+  [data-tool="compare"] .tool:has(.cmp-detail):has(#tool-size:not(.full)) .tool-acts { display: none; } }

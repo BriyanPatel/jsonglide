@@ -1,0 +1,14 @@
+.toolchain/
+node_modules/
+dist/
+build/
+.blood/
+*.log
+.DS_Store
+# Pictures from the comparison: large, and some show the page of another product. The scripts make them again.
+bench/results/shots/
+bench/results/film-*.png
+.vscode-test*/
+*.vsix
+.generated/
+.netlify/

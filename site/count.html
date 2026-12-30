@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Visit counter</title>
+<meta name="robots" content="noindex">
+</head>
+<!-- Tall, so that Google's script does not take a page without scrolling for one that was read to the end. -->
+<body style="height: 9999px">
+<!-- Google Analytics runs here and nowhere else. The landing page opens this file in a sandboxed frame, and only
+     after a yes. The browser gives the frame no access to the landing page, so Google's script cannot read what
+     people type there. It gets the names below and nothing more. -->
+<script>
+  (() => {
+    const id = '{{measurement}}', home = 'https://{{host}}';
+    const events = ['open_app', 'github_click', 'keyframery_click'];
+    const places = ['top_bar', 'hero', 'after_demo', 'speed', 'last_section', 'footer'];
+    // A sealed frame has no address and no storage, and Google's script gives up without them. So it gets the address
+    // it is counting for, and stand-ins for cookies and storage that hold nothing after this page is gone.
+    Object.defineProperty(window, 'origin', { value: home });
+    let cookie = '';
+    Object.defineProperty(document, 'cookie', { get: () => cookie, set: (v) => { cookie = String(v).split(';')[0]; } });
+    for (const name of ['localStorage', 'sessionStorage']) {
+      const held = new Map();
+      Object.defineProperty(window, name, { value: { getItem: (k) => held.get(k) ?? null, setItem: (k, v) => { held.set(k, String(v)); }, removeItem: (k) => { held.delete(k); } } });
+    }
+    // Chromium drops a fetch that has just begun when the page is left. A beacon is still sent.
+    window.fetch = (address, options) => Promise.resolve(new Response(null, { status: navigator.sendBeacon(address, options?.body) ? 204 : 503 }));
+    window.dataLayer = [];
+    function gtag() { dataLayer.push(arguments); }
+    let started = false;
+    addEventListener('message', ({ source, origin, data }) => {
+      if (source !== parent || origin !== home || !data) return;
+      if (data.start && !started) {
+        started = true;
+        const word = (v) => (/^[\w.-]{1,60}$/.test(v) ? v : '');
+        const campaign = ['utm_source', 'utm_medium', 'utm_campaign'].filter((k) => word(data[k])).map((k) => `${k}=${data[k]}`).join('&');
+        gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'granted' });
+        gtag('js', new Date());
+        gtag('config', id, {
+          client_id: word(data.visitor), session_id: word(data.session),
+          allow_google_signals: false, allow_ad_personalization_signals: false,
+          page_location: `${home}/${campaign && `?${campaign}`}`, page_title: 'JSONGlide', page_referrer: /^https?:\/\/[\w.:-]+$/.test(data.from) ? data.from : '',
+        });
+        const script = document.createElement('script');
+        script.async = true;
+        script.src = `https://www.googletagmanager.com/gtag/js?id=${id}`;
+        document.head.append(script);
+      } else if (started && events.includes(data.event) && places.includes(data.place)) {
+        gtag('event', data.event, { place: data.place });
+        // Google's script collects events for some seconds. When the page is about to be left, this makes it send them now.
+        if (data.leaving) setTimeout(() => { dispatchEvent(new Event('pagehide')); parent.postMessage('sent', '*'); });
+      }
+    });
+    parent.postMessage('counter ready', '*');
+  })();
+</script>
+</body>
+</html>

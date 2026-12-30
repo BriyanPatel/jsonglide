@@ -1,0 +1,262 @@
+/// The camera: what point of the map is in the middle of the view, and how large. Wheel zoom eases
+/// to its goal around the pointer, a released drag glides, and a flight follows the smooth path of
+/// van Wijk and Nuij (zoom out, travel, zoom in). Any input takes over from where things are.
+namespace atlas
+
+pub const MAX_ZOOM: f64 = 4.0
+
+@derive(Copy, Eq)
+pub enum Drive { Rest, Ease, Glide, Fly }
+
+pub struct Camera {
+    pub x: f64
+    pub y: f64
+    pub z: f64
+    /// View size in CSS pixels.
+    pub vw: f64
+    pub vh: f64
+    pub dpr: f64
+    /// Pixels at the right edge that a panel may cover. Things to look at are kept clear of it.
+    pub cover: f64
+    /// The same at the bottom edge, where phones show the panel.
+    pub cover_low: f64
+    pub drive: Drive
+    pub calm: bool
+    priv last: f64
+    priv goal_z: f64
+    /// The view point that stays put while easing, from the middle of the view.
+    priv ax: f64
+    priv ay: f64
+    /// Map units per second, and natural-log zoom per second.
+    priv vx: f64
+    priv vy: f64
+    priv vz: f64
+    priv start: f64
+    priv span: f64
+    priv x0: f64
+    priv y0: f64
+    priv z0: f64
+    priv x1: f64
+    priv y1: f64
+    priv z1: f64
+    pub land: Rect
+}
+
+pub fn Camera.new() -> Camera {
+    Camera {
+        x: 0.0, y: 0.0, z: 1.0, vw: 800.0, vh: 600.0, dpr: 1.0, cover: 0.0, cover_low: 0.0, drive: .Rest, calm: false, last: 0.0,
+        goal_z: 1.0, ax: 0.0, ay: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, start: 0.0, span: 0.0,
+        x0: 0.0, y0: 0.0, z0: 1.0, x1: 0.0, y1: 0.0, z1: 1.0, land: Rect { x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 },
+    }
+}
+
+/// The zoom that shows the whole map with a margin.
+pub fn Camera.fit_zoom(c: Camera) -> f64 {
+    let w = std.f64.max(c.land.x1 - c.land.x0, 1.0)
+    let h = std.f64.max(c.land.y1 - c.land.y0, 1.0)
+    let mx = std.f64.min(56.0, c.vw * 0.08)
+    let my = std.f64.min(56.0, c.vh * 0.08)
+    std.f64.min(1.25, std.f64.min((c.vw - mx * 2.0) / w, (c.vh - my * 2.0) / h))
+}
+
+pub fn Camera.min_zoom(c: Camera) -> f64 { std.f64.min(c.fit_zoom() * 0.6, 0.5) }
+
+priv fn within(c: Camera, z: f64) -> f64 { std.f64.clamp(z, c.min_zoom(), MAX_ZOOM) }
+
+pub fn Camera.view(c: Camera) -> Rect {
+    let hw = c.vw * 0.5 / c.z
+    let hh = c.vh * 0.5 / c.z
+    Rect { x0: c.x - hw, y0: c.y - hh, x1: c.x + hw, y1: c.y + hh }
+}
+
+pub fn Camera.to_map(c: Camera, sx: f64, sy: f64) -> (f64, f64) {
+    (c.x + (sx - c.vw * 0.5) / c.z, c.y + (sy - c.vh * 0.5) / c.z)
+}
+
+pub fn Camera.stop(mut c: Camera) { c.drive = .Rest }
+
+/// Follows a drag exactly, and stiffens once the middle of the view leaves the map.
+pub fn Camera.pan(mut c: Camera, dx: f64, dy: f64) {
+    c.drive = .Rest
+    let mx = -dx / c.z
+    let my = -dy / c.z
+    if (c.x < c.land.x0 && mx < 0.0) || (c.x > c.land.x1 && mx > 0.0) { mx *= 0.3 }
+    if (c.y < c.land.y0 && my < 0.0) || (c.y > c.land.y1 && my > 0.0) { my *= 0.3 }
+    c.x += mx
+    c.y += my
+}
+
+/// Speed is in CSS pixels per second.
+pub fn Camera.glide(mut c: Camera, vx: f64, vy: f64, now: f64) {
+    c.vx = if c.calm { 0.0 } else { -vx / c.z }
+    c.vy = if c.calm { 0.0 } else { -vy / c.z }
+    c.last = now
+    c.drive = .Glide
+}
+
+pub fn Camera.zoom_by(mut c: Camera, factor: f64, sx: f64, sy: f64, smooth: bool, now: f64) {
+    let base = if c.drive == .Ease { c.goal_z } else { c.z }
+    c.ax = sx - c.vw * 0.5
+    c.ay = sy - c.vh * 0.5
+    c.goal_z = within(c, base * factor)
+    if smooth && !c.calm {
+        if c.drive != .Ease { c.last = now }
+        c.drive = .Ease
+    } else {
+        c.drive = .Rest
+        c.zoom_at(c.goal_z)
+    }
+}
+
+priv fn Camera.zoom_at(mut c: Camera, z: f64) {
+    let mx = c.x + c.ax / c.z
+    let my = c.y + c.ay / c.z
+    c.z = z
+    c.x = mx - c.ax / z
+    c.y = my - c.ay / z
+}
+
+pub const RHO: f64 = 1.3
+
+/// Position along the flight at share `s` (0 to 1) of its length.
+priv fn along(c: Camera, s: f64) -> (f64, f64, f64) {
+    let w0 = c.vw / c.z0
+    let w1 = c.vw / c.z1
+    let dx = c.x1 - c.x0
+    let dy = c.y1 - c.y0
+    let u1 = (dx * dx + dy * dy).sqrt()
+    if u1 < w0 * 0.001 || u1 < 0.01 {
+        let z = c.z0 * (s * (c.z1 / c.z0).ln()).exp()
+        return (c.x0 + dx * s, c.y0 + dy * s, z)
+    }
+    let r2 = RHO * RHO
+    let b0 = (w1 * w1 - w0 * w0 + r2 * r2 * u1 * u1) / (2.0 * w0 * r2 * u1)
+    let r0 = ((b0 * b0 + 1.0).sqrt() - b0).ln()
+    let len = flight_length(c)
+    let ch = std.f64.cosh(r0)
+    let a = s * len * RHO + r0
+    let u = w0 / r2 * (ch * std.f64.tanh(a) - std.f64.sinh(r0)) / u1
+    let w = w0 * ch / std.f64.cosh(a)
+    (c.x0 + dx * u, c.y0 + dy * u, c.vw / w)
+}
+
+priv fn flight_length(c: Camera) -> f64 {
+    let w0 = c.vw / c.z0
+    let w1 = c.vw / c.z1
+    let dx = c.x1 - c.x0
+    let dy = c.y1 - c.y0
+    let u1 = (dx * dx + dy * dy).sqrt()
+    if u1 < w0 * 0.001 || u1 < 0.01 { return (w1 / w0).ln().abs() / RHO }
+    let r2 = RHO * RHO
+    let b0 = (w1 * w1 - w0 * w0 + r2 * r2 * u1 * u1) / (2.0 * w0 * r2 * u1)
+    let b1 = (w1 * w1 - w0 * w0 - r2 * r2 * u1 * u1) / (2.0 * w1 * r2 * u1)
+    let r0 = ((b0 * b0 + 1.0).sqrt() - b0).ln()
+    let r1 = ((b1 * b1 + 1.0).sqrt() - b1).ln()
+    (r1 - r0) / RHO
+}
+
+pub fn Camera.fly(mut c: Camera, x: f64, y: f64, z: f64, now: f64) {
+    let z1 = within(c, z)
+    if c.calm {
+        c.x = x
+        c.y = y
+        c.z = z1
+        c.drive = .Rest
+        return
+    }
+    // What the camera is doing now carries on into the flight and dies away.
+    if c.drive == .Fly {
+        let (ax, ay, az) = c.flown(now)
+        let (bx, by, bz) = c.flown(now - 8.0)
+        c.vx = (ax - bx) / 0.008
+        c.vy = (ay - by) / 0.008
+        c.vz = (az / bz).ln() / 0.008
+    } else if c.drive != .Glide {
+        c.vx = 0.0
+        c.vy = 0.0
+        c.vz = 0.0
+    } else {
+        c.vz = 0.0
+    }
+    c.x0 = c.x
+    c.y0 = c.y
+    c.z0 = c.z
+    c.x1 = x
+    c.y1 = y
+    c.z1 = z1
+    c.start = now
+    c.span = std.f64.clamp(flight_length(c) * 420.0, 260.0, 950.0)
+    c.drive = .Fly
+}
+
+/// Where the flight is at time `now`: the eased path plus the speed it took over.
+priv fn Camera.flown(c: Camera, now: f64) -> (f64, f64, f64) {
+    let t = std.f64.clamp((now - c.start) / c.span, 0.0, 1.0)
+    // Leaves from rest, is fastest at a third of the way and lands softly.
+    let k = 1.0 - t
+    let s = 1.0 - k * k * k * (1.0 + 3.0 * t)
+    let (x, y, z) = along(c, s)
+    // A frame can carry a time just before the input that started the flight.
+    let sec = std.f64.max(0.0, (now - c.start) / 1000.0)
+    let rest = sec * (-11.0 * sec).exp() * k
+    (x + c.vx * rest, y + c.vy * rest, z * (c.vz * rest).exp())
+}
+
+pub fn Camera.fit(mut c: Camera, now: f64) {
+    c.fly((c.land.x0 + c.land.x1) * 0.5, (c.land.y0 + c.land.y1) * 0.5, c.fit_zoom(), now)
+}
+
+/// Advances to `now`. Answers true while there is more to come.
+pub fn Camera.tick(mut c: Camera, now: f64) -> bool {
+    let dt = std.f64.clamp((now - c.last) / 1000.0, 0.0, 0.1)
+    c.last = now
+    match c.drive {
+        .Rest => false,
+        .Ease => {
+            let gap = (c.goal_z / c.z).ln()
+            if gap.abs() < 0.0008 {
+                c.zoom_at(c.goal_z)
+                c.drive = .Rest
+            } else {
+                c.zoom_at(c.z * (gap * (1.0 - (-19.0 * dt).exp())).exp())
+            }
+            true
+        }
+        .Glide => {
+            let keep = (-4.6 * dt).exp()
+            c.x += c.vx * (1.0 - keep) / 4.6
+            c.y += c.vy * (1.0 - keep) / 4.6
+            c.vx *= keep
+            c.vy *= keep
+            let back = 1.0 - (-12.0 * dt).exp()
+            let hx = std.f64.clamp(c.x, c.land.x0, c.land.x1)
+            let hy = std.f64.clamp(c.y, c.land.y0, c.land.y1)
+            if c.calm { back = 1.0 }
+            c.x += (hx - c.x) * back
+            c.y += (hy - c.y) * back
+            if hx != c.x { c.vx *= 0.8 }
+            if hy != c.y { c.vy *= 0.8 }
+            let slow = (c.vx * c.vx + c.vy * c.vy).sqrt() * c.z < 4.0
+            let home = ((hx - c.x).abs() + (hy - c.y).abs()) * c.z < 0.3
+            if slow && home {
+                c.x = hx
+                c.y = hy
+                c.drive = .Rest
+            }
+            true
+        }
+        .Fly => {
+            let (x, y, z) = c.flown(now)
+            c.x = x
+            c.y = y
+            c.z = z
+            if now - c.start >= c.span {
+                c.x = c.x1
+                c.y = c.y1
+                c.z = c.z1
+                c.drive = .Rest
+            }
+            true
+        }
+    }
+}

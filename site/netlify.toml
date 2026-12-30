@@ -1,0 +1,103 @@
+# https://jsonglide.keyframery.com
+#
+# The app must be built first (sh scripts/build.sh in the project folder, on a Mac with Apple silicon),
+# because this page takes its engine from it. Netlify's own machines cannot do that. So build here and
+# send the finished folder. Set "site" as the base directory if the repository is connected.
+
+[build]
+  publish = "dist"
+  # Stops while a number in src/numbers.json is still a draft.
+  command = "npm run build:release"
+
+# The content policies are inside the pages, not here: the landing page and the app need different ones,
+# Google's hosts are allowed in count.html alone, and the app keeps its own when somebody saves it to a disk. Nothing below adds to or replaces them.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "SAMEORIGIN"
+    Referrer-Policy = "no-referrer"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+    Cross-Origin-Opener-Policy = "same-origin"
+    Strict-Transport-Security = "max-age=31536000"
+
+# Files with a hash in their name never change.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# The film has no hash in its name. It is kept for a day.
+[[headers]]
+  for = "/film/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
+
+# Pages are asked for again every time. No path may match two rules that set the same header.
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/404.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/privacy/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/count.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+# The app is a tool without text to find. People should land on the page that explains it.
+[[headers]]
+  for = "/app/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+    X-Robots-Tag = "noindex"
+
+# May visits be counted without asking first? One word, "count" or "ask", decided here by country. The page gets the
+# word and never the country. The list names every country where counting may start by itself. So a country nobody
+# thought of, or a visitor whose country is not known, is asked. Not in the list, because a yes is needed first:
+# AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH,
+# and the parts of France and Finland with a code of their own: GF GP MQ RE YT MF AX.
+[[redirects]]
+  from = "/region"
+  to = "/region-count.txt"
+  status = 200
+  force = true
+  [redirects.conditions]
+  Country = [
+    "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AU", "AW", "AZ", "BA", "BB", "BD", "BF", "BH", "BI", "BJ", "BL", "BM", "BN",
+    "BO", "BQ", "BR", "BS", "BT", "BV", "BW", "BY", "BZ", "CA", "CC", "CD", "CF", "CG", "CI", "CK", "CL", "CM", "CN", "CO", "CR", "CU", "CV", "CW",
+    "CX", "DJ", "DM", "DO", "DZ", "EC", "EG", "EH", "ER", "ET", "FJ", "FK", "FM", "FO", "GA", "GD", "GE", "GG", "GH", "GI", "GL", "GM", "GN", "GQ",
+    "GS", "GT", "GU", "GW", "GY", "HK", "HM", "HN", "HT", "ID", "IL", "IM", "IN", "IO", "IQ", "IR", "JE", "JM", "JO", "JP", "KE", "KG", "KH", "KI",
+    "KM", "KN", "KP", "KR", "KW", "KY", "KZ", "LA", "LB", "LC", "LK", "LR", "LS", "LY", "MA", "MC", "MD", "ME", "MG", "MH", "MK", "ML", "MM", "MN",
+    "MO", "MP", "MR", "MS", "MU", "MV", "MW", "MX", "MY", "MZ", "NA", "NC", "NE", "NF", "NG", "NI", "NP", "NR", "NU", "NZ", "OM", "PA", "PE", "PF",
+    "PG", "PH", "PK", "PM", "PN", "PR", "PS", "PW", "PY", "QA", "RS", "RU", "RW", "SA", "SB", "SC", "SD", "SG", "SH", "SJ", "SL", "SM", "SN", "SO",
+    "SR", "SS", "ST", "SV", "SX", "SY", "SZ", "TC", "TD", "TF", "TG", "TH", "TJ", "TK", "TL", "TM", "TN", "TO", "TR", "TT", "TV", "TW", "TZ", "UA",
+    "UG", "UM", "US", "UY", "UZ", "VA", "VC", "VE", "VG", "VI", "VN", "VU", "WF", "WS", "YE", "ZA", "ZM", "ZW"
+  ]
+[[redirects]]
+  from = "/region"
+  to = "/region-ask.txt"
+  status = 200
+  force = true
+
+[[headers]]
+  for = "/region"
+  [headers.values]
+    Cache-Control = "no-store"
+[[headers]]
+  for = "/region-count.txt"
+  [headers.values]
+    Cache-Control = "no-store"
+[[headers]]
+  for = "/region-ask.txt"
+  [headers.values]
+    Cache-Control = "no-store"

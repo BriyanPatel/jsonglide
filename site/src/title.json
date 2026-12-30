@@ -1,0 +1,10 @@
+{
+  "about": "The title of the page and the line below it. They are used in the opening, when the page is shared, and in the social picture (scripts/pictures.mjs). `search` is the description for search engines and in the structured data. Each entry of `title` is one line. After a change: npm run build, and node scripts/pictures.mjs for the social picture.",
+  "title": [
+    "Huge JSON,",
+    "clear at a glance."
+  ],
+  "line": "The JSON viewer built for big files. It opens {{largest_file}} in seconds, right in the browser. Free, open source, and nothing is uploaded.",
+  "browser": "JSONGlide: the JSON viewer for huge files",
+  "search": "Opens JSON files up to {{file_limit}} as a map in the browser. Compares two files, checks the data, runs jq, and reads CSV, YAML and XML. Nothing is uploaded."
+}

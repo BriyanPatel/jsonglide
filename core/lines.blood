@@ -1,0 +1,269 @@
+/// JSON Lines: one JSON value on each line. The document is a list with one item a line, but the text
+/// stays as it is, so saving gives back every byte. A line that cannot be read is no item. It is
+/// remembered with its reason.
+namespace atlas
+
+/// How a text is to be read, for [[State.read_as]].
+@derive(Copy, Eq)
+pub enum How {
+    Json
+    /// JSON, or lines when it turns out to be lines.
+    JsonFirst
+    /// Lines, but JSON when the first line cannot be read and the whole can.
+    LinesFirst
+    Lines
+    /// The second half of `LinesFirst`.
+    JsonNext
+}
+
+@derive(Copy)
+pub struct Wrong {
+    pub line: u32
+    /// The bytes of the line, and the one where the fault is.
+    pub from: u32
+    pub to: u32
+    pub at: u32
+    pub fault: Fault
+}
+
+pub struct Lines {
+    pub on: bool
+    /// Line number of each item, from 1. The cards take these over.
+    pub of: Vec<u32>
+    pub wrong: Vec<Wrong>
+    /// Some bytes are not UTF-8, so the text cannot go through an editor.
+    pub spoiled: bool
+    /// Where [[Parser.step_lines]] is: lines seen, bytes of this one, and its first value.
+    pub count: u32
+    pub from: u64
+    pub end: u64
+    pub first: u64
+    pub inside: bool
+}
+
+pub fn Lines.new() -> Lines {
+    Lines { on: false, of: [], wrong: [], spoiled: false, count: 0, from: 0, end: 0, first: 0, inside: false }
+}
+
+/// The first line that is not empty cannot be read.
+pub fn Lines.bad_start(ln: Lines) -> bool { ln.wrong.len() > 0 && (ln.of.len() == 0 || ln.wrong[0].line < ln.of[0]) }
+
+/// The first line that is wrong here and was not in `old`.
+pub fn Lines.new_wrong(ln: Lines, old: Lines) -> Wrong {
+    for i in 0..old.wrong.len() {
+        if ln.wrong[i].line != old.wrong[i].line || ln.wrong[i].fault != old.wrong[i].fault { return ln.wrong[i] }
+    }
+    ln.wrong[old.wrong.len()]
+}
+
+/// The bytes after `a` have moved.
+pub fn Lines.shift(mut ln: Lines, a: u64, by: i64) {
+    for i in 0..ln.wrong.len() {
+        let w = ln.wrong[i]
+        if w.from.to_u64() > a { ln.wrong[i] = Wrong { line: w.line, from: moved(w.from, by), to: moved(w.to, by), at: moved(w.at, by), fault: w.fault } }
+    }
+}
+
+/// Position of a line among the wrong ones, or `NONE`.
+pub fn Lines.wrong_at(ln: Lines, line: u32) -> u32 {
+    let lo: u64 = 0
+    let hi = ln.wrong.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if ln.wrong[mid].line < line { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < ln.wrong.len() && ln.wrong[lo].line == line { lo.to_u32() } else { NONE }
+}
+
+pub fn Parser.refuse(mut p: Parser, w: Wrong) { stop(mut p, w.fault, w.at.to_u64()) }
+
+pub fn Parser.begin_lines(mut p: Parser, d: [u8], mut v: Values, mut ln: Lines) {
+    p = Parser.new()
+    ln.on = true
+    if d.len() > MAX_BYTES {
+        stop(mut p, .TooBig, 0)
+        return
+    }
+    if d.len() >= 3 && d[0] == 0xEF && d[1] == 0xBB && d[2] == 0xBF {
+        p.bom = 3
+        p.at = 3
+    }
+    // Bytes that are no text spoil only their own line.
+    try { std.bytes.validate_utf8(d)? } catch {
+        std.Malformed { at: _ } => ln.spoiled = true,
+    }
+    add_value(mut v, p, ARRAY, p.at, d.len())
+    p.base = 0
+    p.max_depth = 1
+}
+
+priv fn cut_values(mut v: Values, n: u64) {
+    v.kind.truncate(n)
+    v.key_a.truncate(n)
+    v.key_b.truncate(n)
+    v.val_a.truncate(n)
+    v.val_b.truncate(n)
+    v.up.truncate(n)
+    v.skip.truncate(n)
+}
+
+/// Reads on for about `budget` bytes. Answers true when all lines have been seen, or none can be read.
+@inline(never)
+pub fn Parser.step_lines(mut p: Parser, d: [u8], mut v: Values, mut ln: Lines, budget: u64) -> bool {
+    if p.finished() { return true }
+    let n = d.len()
+    let limit = if budget > n - p.at { n } else { p.at + budget }
+    loop {
+        if !ln.inside {
+            if p.at >= n {
+                v.skip[0] = v.len().to_u32()
+                if ln.of.len() > 0 { p.phase = .Done } else if ln.wrong.len() > 0 { p.refuse(ln.wrong[0]) } else { stop(mut p, .Empty, n) }
+                return true
+            }
+            if p.at > limit { return false }
+            let from = p.at
+            ln.from = from
+            ln.end = std.bytes.find_byte(d, from, n, '\n')
+            ln.count += 1
+            let i = from
+            while i < ln.end && blank(d[i]) { i += 1 }
+            if i == ln.end {
+                p.at = ln.end + 1
+                continue
+            }
+            if ln.spoiled {
+                let bad = not_text(d[from..ln.end])
+                if bad != std.u64.MAX {
+                    ln.wrong.push(Wrong { line: ln.count, from: from.to_u32(), to: ln.end.to_u32(), at: (from + bad).to_u32(), fault: .BadUtf8 })
+                    p.at = ln.end + 1
+                    continue
+                }
+            }
+            ln.inside = true
+            ln.first = v.len()
+            p.phase = .Value
+            p.open = 0
+            p.depth = 1
+            p.key_a = 0
+            p.key_b = 0
+            p.key_esc = false
+            p.at = i
+        }
+        // The line is all the text there is for the reader, so nothing can reach into the next one.
+        if !p.step(d[..ln.end], mut v, if limit > p.at { limit - p.at } else { 0 }) { return false }
+        ln.inside = false
+        if p.phase == .Failed {
+            cut_values(mut v, ln.first)
+            ln.wrong.push(Wrong { line: ln.count, from: ln.from.to_u32(), to: ln.end.to_u32(), at: p.fault_at.to_u32(), fault: p.fault })
+            p.fault = .None
+        } else {
+            ln.of.push(ln.count)
+        }
+        p.phase = .Value
+        p.at = ln.end + 1
+    }
+}
+
+/// Where the first byte is that is not UTF-8, or the largest number.
+priv fn not_text(d: [u8]) -> u64 {
+    try {
+        std.bytes.validate_utf8(d)?
+        std.u64.MAX
+    } catch {
+        std.Malformed { at } => first_of_bad(d, at),
+    }
+}
+
+/// Whether a text that is not JSON is JSON Lines: one value ends on the line where it began and
+/// another one follows further down, or most of the first lines are objects or lists.
+pub fn looks_like_lines(d: [u8], v: Values, p: Parser) -> bool {
+    let n = d.len()
+    if p.fault == .ExtraData && v.len() > 0 {
+        let a = v.val_a[0].to_u64()
+        let b = v.val_b[0].to_u64()
+        let at = p.fault_at
+        if std.bytes.find_byte(d, a, b, '\n') >= b && std.bytes.find_byte(d, b, at, '\n') < at {
+            if d[at] == '{' || d[at] == '[' { return true }
+            let (_k, t) = scan_scalar(d, at)
+            let i = t.end
+            while i < n && (d[i] == ' ' || d[i] == '\t' || d[i] == '\r') { i += 1 }
+            if t.fault == .None && (i >= n || d[i] == '\n') { return true }
+        }
+    }
+    let end = n
+    if n > 16384 {
+        end = 16384
+        while end > 0 && d[end - 1] != '\n' { end -= 1 }
+    }
+    let q = Parser.new()
+    let w = Values.new()
+    let ln = Lines.new()
+    q.begin_lines(d[..end], mut w, mut ln)
+    while !q.step_lines(d[..end], mut w, mut ln, 1 << 20) {}
+    if ln.bad_start() {
+        // A list with a comma missing is a list, not lines.
+        let first = ln.wrong[0]
+        let size: u64 = 0
+        for i in first.from.to_u64()..first.to.to_u64() {
+            if !blank(d[i]) { size += 1 }
+        }
+        if size == 1 { return false }
+    }
+    let good: u64 = 0
+    let k: u64 = 1
+    while k < w.len() {
+        if w.is_container(k) { good += 1 }
+        k = w.skip[k].to_u64()
+    }
+    good >= 2 && good * 2 >= ln.of.len() + ln.wrong.len()
+}
+
+/// What went wrong in a line. Two faults read differently when the text goes on below.
+pub fn Fault.line_message(f: Fault) -> str {
+    match f {
+        .Unclosed => "The line ends before its value is closed",
+        .ExtraData => "Only one value can be on a line",
+        _ => f.message(),
+    }
+}
+
+/// Rewrites white space only. Between the values of lines everything stays, and so do lines that
+/// cannot be read.
+pub fn State.rewrite(st: State, indent: u64, mut out: std.bytes.Bytes) {
+    if !st.ln.on {
+        rewrite(st.src, st.v, indent, mut out)
+        return
+    }
+    let done: u64 = 0
+    let k: u64 = 1
+    while k < st.v.len() {
+        out.push_bytes(st.src[done..st.v.val_a[k].to_u64()])
+        rewrite_value(st.src, st.v, k, 0, mut out)
+        done = st.v.val_b[k].to_u64()
+        k = st.v.skip[k].to_u64()
+    }
+    out.push_bytes(st.src[done..st.src.len()])
+}
+
+/// Writes items from value `from` on until about `budget` bytes are there, and answers the next one.
+/// As lines, each without white space between its parts, or as the inside of a list, each as it is
+/// written. What is not a list is one line.
+pub fn State.write_items(st: State, as_lines: bool, from: u64, budget: u64, mut out: std.bytes.Bytes) -> u64 {
+    if st.v.type_of(0) != ARRAY {
+        rewrite_value(st.src, st.v, 0, 0, mut out)
+        out.push_byte('\n')
+        return st.v.len()
+    }
+    let k = std.num.max(from, 1)
+    while k < st.v.len() && out.len() < budget {
+        if as_lines {
+            rewrite_value(st.src, st.v, k, 0, mut out)
+            out.push_byte('\n')
+        } else {
+            if k > 1 { out.push_str(",\n") }
+            out.push_bytes(st.src[st.v.val_a[k].to_u64()..st.v.val_b[k].to_u64()])
+        }
+        k = st.v.skip[k].to_u64()
+    }
+    k
+}

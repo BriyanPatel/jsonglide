@@ -1,0 +1,728 @@
+/// A list or an object as a table: a row for each member, a column for each key in them. It is read,
+/// sorted and filtered in steps, and keeps only numbers of values, never their text.
+namespace atlas
+
+/// More columns than this get no place. The page says how many values that leaves out.
+pub const MOST_COLUMNS: u64 = 16384
+const MOST_LISTS: u64 = 200
+/// How much of a list is looked at to tell whether it is a table.
+const TASTE_ROWS: u64 = 20
+const TASTE_STEPS: u64 = 4000
+
+@derive(Copy)
+pub struct Column {
+    /// A member with the key of this column, or `NONE` for a position and for the row itself.
+    pub key: u32
+    /// Which of several equal keys in one object, or which position in a list.
+    pub nth: u32
+    /// The column for the next equal key, and the last one that this row has filled.
+    pub next: u32
+    pub last: u32
+    /// Bytes of the longest simple value.
+    pub most: u32
+    pub filled: u32
+    /// One bit for each type in it.
+    pub types: u32
+    pub used: u32
+}
+
+/// How a row is compared: by its value in a column, by its own key, or as it lies in the document.
+pub const BY_KEY: u32 = 4294967294
+
+pub struct Table {
+    pub version: u32
+    pub root: u32
+    pub rows: Vec<u32>
+    pub cols: Vec<Column>
+    /// The column of each position of rows that are lists, and the one for rows that are neither.
+    pub places: Vec<u32>
+    pub itself: u32
+    /// Values whose key has no column.
+    pub left: u64
+    /// The rows as they are to be shown: all of them in order, and those that the filter keeps.
+    pub sorted: Vec<u32>
+    pub shown: Vec<u32>
+    // Reading in progress: the next member of a row, its end, and the next row.
+    slots: Vec<u32>
+    stamp: u32
+    place: u64
+    at: u64
+    stop: u64
+    next: u64
+    // Sorting in progress: by what, then a rank for each row, then a merge of runs.
+    by: u32
+    down: bool
+    picked: u64
+    ranks: Vec<u64>
+    buffer: Vec<u32>
+    width: u64
+    lo: u64
+    i: u64
+    j: u64
+    // Filtering in progress.
+    keep: Vec<u8>
+    words: Finder
+    where: u32
+    how: u32
+    than: Vec<u8>
+    tried: u64
+    probe: u64
+    // Looking for lists.
+    seen: u64
+    objects: Vec<u32>
+    best: Vec<(u64, u32)>
+}
+
+pub fn Table.new() -> Table {
+    Table {
+        version: 0, root: 0, rows: [], cols: [], places: [], itself: NONE, left: 0, sorted: [], shown: [],
+        slots: [], stamp: 0, place: 0, at: 0, stop: 0, next: 0,
+        by: NONE, down: false, picked: 0, ranks: [], buffer: [], width: 0, lo: 0, i: 0, j: 0,
+        keep: [], words: Finder.new(), where: NONE, how: 0, than: [], tried: 0, probe: 0,
+        seen: 0, objects: [], best: [],
+    }
+}
+
+priv fn nothing(n: u64) -> Vec<u32> { Vec.from_fn<u32>(n) { _i => NONE } }
+
+// ---- reading
+
+pub fn Table.begin(mut t: Table, st: State, root: u64) {
+    t = Table.new()
+    t.version = st.version
+    t.root = root.to_u32()
+    t.slots = nothing(64)
+    t.at = root + 1
+    t.stop = t.at
+    t.next = t.at
+}
+
+priv fn Table.add(mut t: Table, key: u32, nth: u32) -> u32 {
+    if t.cols.len() >= MOST_COLUMNS { return NONE }
+    let me = t.cols.len().to_u32()
+    t.cols.push(Column { key, nth, next: NONE, last: me, most: 0, filled: 0, types: 0, used: 0 })
+    me
+}
+
+priv fn Table.slot(t: Table, st: State, k: u64) -> u64 {
+    let mask = t.slots.len() - 1
+    let h = key_hash(st.src, st.v, k)
+    let at = (h ^ (h >> 32)) & mask
+    while t.slots[at] != NONE && !same_key(st.src, st.v, t.cols[t.slots[at].to_u64()].key.to_u64(), k) { at = (at + 1) & mask }
+    at
+}
+
+priv fn Table.widen(mut t: Table, st: State) {
+    let heads = std.mem.replace(mut t.slots, [])
+    t.slots = nothing(heads.len() * 2)
+    for c in heads {
+        if c == NONE { continue }
+        let at = t.slot(st, t.cols[c.to_u64()].key.to_u64())
+        t.slots[at] = c
+    }
+}
+
+/// The column of member `k` of the row that is being read, or `NONE`. Members come in order.
+@inline(never)
+priv fn Table.column(mut t: Table, st: State, k: u64, make: bool) -> u32 {
+    if !st.v.has_key(k) {
+        let p = t.place
+        t.place += 1
+        if make && p == t.places.len() {
+            let c = t.add(NONE, p.to_u32())
+            t.places.push(c)
+        }
+        return if p < t.places.len() { t.places[p] } else { NONE }
+    }
+    let at = t.slot(st, k)
+    let head = t.slots[at]
+    if head == NONE {
+        if !make { return NONE }
+        let c = t.add(k.to_u32(), 0)
+        if c == NONE { return NONE }
+        t.slots[at] = c
+        t.cols[c.to_u64()].used = t.stamp
+        if t.cols.len() * 2 > t.slots.len() { t.widen(st) }
+        return c
+    }
+    let h = head.to_u64()
+    if t.cols[h].used != t.stamp {
+        t.cols[h].used = t.stamp
+        t.cols[h].last = head
+        return head
+    }
+    // The key is there once more, so it goes into a column of its own.
+    let before = t.cols[h].last
+    if before == NONE { return NONE }
+    let next = t.cols[before.to_u64()].next
+    if next == NONE && make {
+        next = t.add(k.to_u32(), t.cols[before.to_u64()].nth + 1)
+        t.cols[before.to_u64()].next = next
+    }
+    t.cols[h].last = next
+    next
+}
+
+priv fn Table.note(mut t: Table, st: State, c: u32, k: u64) {
+    if c == NONE {
+        t.left += 1
+        return
+    }
+    let i = c.to_u64()
+    let size = if st.v.is_container(k) { 20u32 } else { st.v.val_b[k] - st.v.val_a[k] }
+    if size > t.cols[i].most { t.cols[i].most = size }
+    t.cols[i].filled += 1
+    t.cols[i].types |= 1u32 << st.v.type_of(k).to_u32()
+}
+
+/// Reads on through about `budget` values. Answers the share done, or 2.0 at the end.
+pub fn Table.step(mut t: Table, st: State, budget: u64) -> f64 {
+    let end = st.v.skip[t.root.to_u64()].to_u64()
+    for _n in 0..budget {
+        if t.at < t.stop {
+            let k = t.at
+            t.at = st.v.skip[k].to_u64()
+            let c = t.column(st, k, true)
+            t.note(st, c, k)
+        } else if t.next < end {
+            let r = t.next
+            t.rows.push(r.to_u32())
+            t.open_row(st, r)
+            t.next = t.stop
+            if st.v.type_of(r) != OBJECT && t.at == t.stop {
+                if t.itself == NONE { t.itself = t.add(NONE, NONE) }
+                let c = t.itself
+                t.note(st, c, r)
+            }
+        } else {
+            t.sorted = Vec.from_fn<u32>(t.rows.len()) { i => i.to_u32() }
+            t.refill()
+            return 2.0
+        }
+    }
+    (t.at - t.root.to_u64()).to_f64() / (end - t.root.to_u64()).to_f64()
+}
+
+@inline
+priv fn Table.open_row(mut t: Table, st: State, r: u64) {
+    t.at = r + 1
+    t.stop = st.v.skip[r].to_u64()
+    t.stamp += 1
+    t.place = 0
+}
+
+/// Rows from `from` on for the page: the value of the row, its number as the map shows it, then its value in each of
+/// `wide` columns from `first` on, or `NONE`.
+pub fn Table.cells(mut t: Table, st: State, from: u64, count: u64, first: u64, wide: u64, mut out: Vec<u32>) {
+    for n in from..std.num.min(from + count, t.shown.len()) {
+        let me = t.shown[n]
+        let r = t.rows[me.to_u64()].to_u64()
+        out.push(r.to_u32())
+        out.push(st.c.number(t.root.to_u64(), me.to_u64()).to_u32())
+        let o = out.len()
+        for _c in 0..wide { out.push(NONE) }
+        t.open_row(st, r)
+        let alone = t.at == t.stop && st.v.type_of(r) != OBJECT
+        while alone || t.at < t.stop {
+            let k = if alone { r } else { t.at }
+            let c = if alone { t.itself } else { t.column(st, k, false) }
+            let i = c.to_u64()
+            if c != NONE && i >= first && i - first < wide { out[o + i - first] = k.to_u32() }
+            if alone { break }
+            t.at = st.v.skip[k].to_u64()
+        }
+    }
+}
+
+/// Where a value is: its position among the rows shown, its row, and its column. Each may be `NONE`:
+/// the filter hides it, it is not in this table, it is the row itself.
+pub fn Table.find(mut t: Table, st: State, value: u64) -> (u32, u32, u32) {
+    let k = value.to_u32()
+    let cell = NONE
+    while k != NONE && st.v.up[k.to_u64()] != t.root {
+        cell = k
+        k = st.v.up[k.to_u64()]
+    }
+    if k == NONE { return (NONE, NONE, NONE) }
+    let row = std.slice.partition_point(t.rows) { x => x < k }.to_u32()
+    let pos = NONE
+    for i in 0..t.shown.len() {
+        if t.shown[i] == row {
+            pos = i.to_u32()
+            break
+        }
+    }
+    let col = NONE
+    if cell == NONE {
+        if st.v.type_of(k.to_u64()) != OBJECT && st.v.skip[k.to_u64()] == k + 1 { col = t.itself }
+        return (pos, row, col)
+    }
+    t.open_row(st, k.to_u64())
+    while t.at < t.stop {
+        let m = t.at
+        t.at = st.v.skip[m].to_u64()
+        let c = t.column(st, m, false)
+        if m == cell.to_u64() { col = c }
+    }
+    (pos, row, col)
+}
+
+/// The value of row `r` in a column, or `NONE`. Adds what it looked at to `cost`.
+pub fn Table.pick(t: Table, st: State, r: u64, by: u32, mut cost: u64) -> u32 {
+    let c = t.cols[by.to_u64()]
+    let k = r + 1
+    let end = st.v.skip[r].to_u64()
+    if by == t.itself { return if k == end && st.v.type_of(r) != OBJECT { r.to_u32() } else { NONE } }
+    let object = st.v.type_of(r) == OBJECT
+    if object == (c.key == NONE) { return NONE }
+    let n = c.nth
+    while k < end {
+        cost += 1
+        if c.key == NONE || same_key(st.src, st.v, c.key.to_u64(), k) {
+            if n == 0 { return k.to_u32() }
+            n -= 1
+        }
+        k = st.v.skip[k].to_u64()
+    }
+    NONE
+}
+
+// ---- comparing
+
+/// A piece of text to compare: a number as it is written, or the inside of a string.
+@derive(Copy)
+priv struct Piece { a: u64, b: u64, esc: bool }
+
+priv fn State.piece(st: State, k: u64, key: bool) -> Piece {
+    if key { return Piece { a: st.v.key_a[k].to_u64() + 1, b: st.v.key_b[k].to_u64() - 1, esc: (st.v.kind[k] & KEY_ESC) != 0 } }
+    let q: u64 = if st.v.type_of(k) == STRING { 1 } else { 0 }
+    Piece { a: st.v.val_a[k].to_u64() + q, b: st.v.val_b[k].to_u64() - q, esc: (st.v.kind[k] & VAL_ESC) != 0 }
+}
+
+/// Letters from U+00E0 to U+017F without their accents, `.` for those that have none.
+const BASE: str = "aaaaaaaceeeeiiiidnooooo.ouuuuytyaaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllllllnnnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs"
+
+/// The letter that a character sorts as: in either case and with any accent the same.
+@inline(never)
+priv fn letter(c: u32) -> u32 {
+    let f = fold(c)
+    if f >= 0xE0 && f < 0x180 {
+        let table: [u8] = BASE
+        let b = table[(f - 0xE0).to_u64()]
+        if b != '.' { return b.to_u32() }
+    }
+    f
+}
+
+@inline(never)
+priv fn char_at(d: [u8], i: u64, esc: bool) -> Scalar { if d[i] == '\\' && !esc { Scalar { c: 92, next: i + 1, lone: false } } else { next_scalar(d, i) } }
+
+priv fn compare_texts(d: [u8], x: Piece, e: [u8], y: Piece) -> i32 {
+    let i = x.a
+    let j = y.a
+    while i < x.b && j < y.b {
+        let p = char_at(d, i, x.esc)
+        let q = char_at(e, j, y.esc)
+        if p.c != q.c {
+            let v = letter(p.c)
+            let w = letter(q.c)
+            if v != w { return if v < w { -1 } else { 1 } }
+        }
+        i = p.next
+        j = q.next
+    }
+    if i < x.b { 1 } else if j < y.b { -1 } else { 0 }
+}
+
+/// A number as `0.digits` times a power of ten. The digits stay where they are written.
+@derive(Copy)
+priv struct Decimal { sign: i32, power: i64, a: u64, b: u64 }
+
+const FAR: i64 = 1_000_000_000_000_000
+
+priv fn decimal(d: [u8], p: Piece) -> Decimal {
+    let i = p.a
+    let minus = d[i] == '-'
+    if minus { i += 1 }
+    let first = std.u64.MAX
+    let power: i64 = 0
+    let point = false
+    while i < p.b && d[i] != 'e' && d[i] != 'E' {
+        if d[i] == '.' {
+            point = true
+        } else {
+            if first == std.u64.MAX && d[i] != '0' { first = i }
+            if first == std.u64.MAX {
+                if point { power -= 1 }
+            } else if !point {
+                power += 1
+            }
+        }
+        i += 1
+    }
+    let end = i
+    if first == std.u64.MAX { return Decimal { sign: 0, power: 0, a: end, b: end } }
+    if i < p.b {
+        i += 1
+        let down = d[i] == '-'
+        if down || d[i] == '+' { i += 1 }
+        let e: i64 = 0
+        while i < p.b {
+            if e < FAR { e = e * 10 + (d[i] - '0').to_i64() }
+            i += 1
+        }
+        power += if down { -e } else { e }
+    }
+    Decimal { sign: if minus { -1 } else { 1 }, power, a: first, b: end }
+}
+
+priv fn compare_numbers(d: [u8], x: Piece, e: [u8], y: Piece) -> i32 {
+    let p = decimal(d, x)
+    let q = decimal(e, y)
+    if p.sign != q.sign { return if p.sign < q.sign { -1 } else { 1 } }
+    if p.power != q.power { return if p.power < q.power { -p.sign } else { p.sign } }
+    let i = p.a
+    let j = q.a
+    while i < p.b || j < q.b {
+        if i < p.b && d[i] == '.' {
+            i += 1
+            continue
+        }
+        if j < q.b && e[j] == '.' {
+            j += 1
+            continue
+        }
+        let v = if i < p.b { d[i] } else { '0' }
+        let w = if j < q.b { e[j] } else { '0' }
+        if v != w { return if v < w { -p.sign } else { p.sign } }
+        i += 1
+        j += 1
+    }
+    0
+}
+
+/// The order of unlike things: numbers, text, false, true, null, then lists and objects by size.
+/// What is missing comes last in both directions.
+const RANK_TEXT: u64 = 1
+const RANK_HOLDS: u64 = 5
+const RANK_NONE: u64 = 7
+
+priv fn class_of(kind: u8) -> u64 { if kind == NUMBER { 0 } else if kind == STRING { RANK_TEXT } else if kind == FALSE { 2 } else if kind == TRUE { 3 } else if kind == NULL { 4 } else { RANK_HOLDS } }
+
+/// A number that puts most rows into their order without looking at the text again: the class in the
+/// highest bits, then as much of the value as fits. Equal ranks need a closer look.
+priv fn State.rank(st: State, k: u32, key: bool) -> u64 {
+    if k == NONE { return RANK_NONE << 60 }
+    let i = k.to_u64()
+    let kind = if key { STRING } else { st.v.type_of(i) }
+    let class = class_of(kind) << 60
+    let d: [u8] = st.src
+    if kind == STRING {
+        let p = st.piece(i, key)
+        let out: u64 = 0
+        let n: u64 = 0
+        let at = p.a
+        while n < 7 && at < p.b {
+            let s = char_at(d, at, true)
+            let c = letter(s.c)
+            // Beyond this the letters that follow may not decide.
+            if c >= 255 {
+                while n < 7 {
+                    out = (out << 8) | 255
+                    n += 1
+                }
+                break
+            }
+            out = (out << 8) | c.to_u64()
+            n += 1
+            at = s.next
+        }
+        return class | (out << ((7 - n) * 8))
+    }
+    if kind == NUMBER {
+        let x = decimal(d, st.piece(i, false))
+        let zero: u64 = 1 << 59
+        if x.sign == 0 { return class | zero }
+        let out = (std.num.clamp(x.power, -2001, 2001) + 2001).to_u64()
+        // Beyond this the digits may not decide.
+        let known = x.power.abs() <= 2000
+        let n: u64 = 0
+        let at = x.a
+        while n < 14 {
+            if known && at < x.b && d[at] == '.' {
+                at += 1
+                continue
+            }
+            out = out * 10 + if known && at < x.b { (d[at] - '0').to_u64() } else { 0 }
+            at += 1
+            n += 1
+        }
+        return class | if x.sign > 0 { zero + out } else { zero - out }
+    }
+    let card = st.c.of[i]
+    class | if kind < ARRAY || card == NONE { 0 } else { st.c.members[card.to_u64()].to_u64() }
+}
+
+/// How rows `x` and `y` follow each other: below 0 when `x` comes first.
+@inline(never)
+priv fn Table.compare(t: Table, st: State, x: u32, y: u32) -> i32 {
+    let a = t.ranks[x.to_u64()]
+    let b = t.ranks[y.to_u64()]
+    let o: i32 = if a < b { -1 } else if a > b { 1 } else { 0 }
+    if (a >> 60) == RANK_NONE || (b >> 60) == RANK_NONE { return o }
+    if o == 0 {
+        let class = a >> 60
+        if class > RANK_TEXT { return 0 }
+        let key = t.by == BY_KEY
+        let cost: u64 = 0
+        let p = st.piece(if key { t.rows[x.to_u64()] } else { t.pick(st, t.rows[x.to_u64()].to_u64(), t.by, mut cost) }.to_u64(), key)
+        let q = st.piece(if key { t.rows[y.to_u64()] } else { t.pick(st, t.rows[y.to_u64()].to_u64(), t.by, mut cost) }.to_u64(), key)
+        o = if class == RANK_TEXT { compare_texts(st.src, p, st.src, q) } else { compare_numbers(st.src, p, st.src, q) }
+    }
+    if t.down { -o } else { o }
+}
+
+// ---- sorting
+
+/// Starts to sort. `by` is a column, `BY_KEY`, or `NONE` for the order of the document.
+pub fn Table.sort(mut t: Table, by: u32, down: bool) {
+    let n = t.rows.len()
+    t.by = by
+    t.down = down
+    t.sorted = Vec.from_fn<u32>(n) { i => if by == NONE && down { (n - 1 - i).to_u32() } else { i.to_u32() } }
+    t.ranks = []
+    t.picked = 0
+    t.width = if by == NONE { n } else { 1 }
+    t.lo = 0
+    t.i = 0
+    t.j = 1
+    t.buffer = []
+}
+
+/// How often two runs were joined until they were `width` long, and `more`.
+priv fn passes(width: u64, more: f64) -> f64 {
+    let n: f64 = more
+    let w: u64 = 1
+    while w < width {
+        w *= 2
+        n += 1.0
+    }
+    n
+}
+
+pub fn Table.sort_on(mut t: Table, st: State, budget: u64) -> f64 {
+    let n = t.rows.len()
+    let cost: u64 = 0
+    while t.width < n && t.picked < n {
+        if cost >= budget { return t.picked.to_f64() / n.to_f64() * 0.3 }
+        let r = t.rows[t.picked]
+        let k = if t.by == BY_KEY { r } else { t.pick(st, r.to_u64(), t.by, mut cost) }
+        t.ranks.push(st.rank(k, t.by == BY_KEY))
+        t.picked += 1
+        cost += 1
+    }
+    if t.width < n && t.buffer.len() < n { t.buffer = Vec.from_fn<u32>(n) { _i => 0u32 } }
+    while t.width < n {
+        let mid = std.num.min(t.lo + t.width, n)
+        let hi = std.num.min(t.lo + t.width * 2, n)
+        while t.i < mid || t.j < hi {
+            if cost >= budget { return 0.3 + 0.7 * passes(t.width, t.lo.to_f64() / n.to_f64()) / passes(n, 0.0) }
+            cost += 1
+            // Equal rows keep their order.
+            let left = t.i < mid && (t.j >= hi || t.compare(st, t.sorted[t.i], t.sorted[t.j]) <= 0)
+            let to = t.i + t.j - mid
+            if left {
+                t.buffer[to] = t.sorted[t.i]
+                t.i += 1
+            } else {
+                t.buffer[to] = t.sorted[t.j]
+                t.j += 1
+            }
+        }
+        t.lo = hi
+        if hi == n {
+            std.mem.swap(mut t.sorted, mut t.buffer)
+            t.lo = 0
+            t.width *= 2
+        }
+        t.i = t.lo
+        t.j = std.num.min(t.lo + t.width, n)
+    }
+    t.ranks = []
+    t.buffer = []
+    t.refill()
+    2.0
+}
+
+priv fn Table.refill(mut t: Table) {
+    t.shown = []
+    for r in t.sorted {
+        if t.keep.len() < t.rows.len() || t.keep[r.to_u64()] == 1 { t.shown.push(r) }
+    }
+}
+
+// ---- filtering
+
+/// Starts to filter. Without text all rows come back. `where` is a column or `NONE` for all, and
+/// `how` 0 keeps the rows that contain the text. In a column it can also be 1 equal, 2 not equal,
+/// 3 less, 4 at most, 5 more, 6 at least.
+pub fn Table.filter(mut t: Table, text: [u8], where: u32, how: u32) {
+    t.words.start(text, .Values)
+    t.than = text.to_vec()
+    t.where = where
+    t.how = how
+    t.keep = []
+    t.tried = if text.is_empty() { t.rows.len() } else { 0 }
+    t.probe = 0
+}
+
+pub fn Table.filter_on(mut t: Table, st: State, budget: u64) -> f64 {
+    let n = t.rows.len()
+    let cost: u64 = 0
+    while t.tried < n {
+        if cost >= budget { return t.tried.to_f64() / n.to_f64() }
+        cost += 1
+        let row = t.rows[t.tried].to_u64()
+        let from = if t.where == NONE { row.to_u32() } else { t.pick(st, row, t.where, mut cost) }
+        let kept = false
+        if t.how > 0 {
+            kept = t.fits(st, from)
+        } else if from != NONE {
+            // A row can hold a lot, so this can stop inside it.
+            let end = st.v.skip[from.to_u64()].to_u64()
+            let k = if t.probe > 0 { t.probe } else { from.to_u64() }
+            if t.where == NONE && k == row && st.v.has_key(row) {
+                let p = st.piece(row, true)
+                kept = holds(t.words, st.src, p.a, p.b, p.esc)
+            }
+            while !kept && k < end {
+                if cost >= budget {
+                    t.probe = k
+                    return t.tried.to_f64() / n.to_f64()
+                }
+                cost += 1
+                if !st.v.is_container(k) {
+                    let p = st.piece(k, false)
+                    kept = holds(t.words, st.src, p.a, p.b, p.esc)
+                }
+                k += 1
+            }
+        }
+        t.keep.push(if kept { 1 } else { 0 })
+        t.tried += 1
+        t.probe = 0
+    }
+    t.refill()
+    2.0
+}
+
+/// Whether a value stands to the wanted text as asked. Numbers are compared with numbers and text
+/// with text. A text that is written like the wanted number is equal to it as well.
+priv fn Table.fits(t: Table, st: State, k: u32) -> bool {
+    if k == NONE { return t.how == 2 }
+    let e: [u8] = t.than
+    let (kind, w) = scan_scalar(e, 0)
+    let whole = w.fault == .None && w.end == e.len()
+    let quoted = whole && kind == STRING
+    let y = if quoted { Piece { a: 1, b: e.len() - 1, esc: w.esc } } else { Piece { a: 0, b: e.len(), esc: false } }
+    let i = k.to_u64()
+    let mine = st.v.type_of(i)
+    let x = st.piece(i, false)
+    let equal = mine == STRING && compare_texts(st.src, x, e, y) == 0
+    if whole && !quoted && mine == kind { equal = kind != NUMBER || compare_numbers(st.src, x, e, y) == 0 }
+    if t.how < 3 { return equal == (t.how == 1) }
+    let o: i32 = if whole && kind == NUMBER {
+        if mine != NUMBER { return false }
+        compare_numbers(st.src, x, e, y)
+    } else {
+        if mine != STRING { return false }
+        compare_texts(st.src, x, e, y)
+    }
+    if t.how == 3 { o < 0 } else if t.how == 4 { o <= 0 } else if t.how == 5 { o > 0 } else { o >= 0 }
+}
+
+// ---- which lists there are
+
+/// How well a container goes into a table, or 0: 3 a list of objects, 2 an object of objects that
+/// have much the same keys, 1 a list of lists that are about as long as each other.
+priv fn State.suits(st: State, card: u64, objects: u64) -> u64 {
+    let root = st.c.val[card].to_u64()
+    let n = st.c.members[card].to_u64()
+    if n == 0 || st.c.has(card, GROUP) || !st.v.is_container(root) { return 0 }
+    if st.v.type_of(root) == ARRAY && objects * 2 >= n { return 3 }
+    let object = st.v.type_of(root) == OBJECT
+    if n < 2 || (object && objects < n) || (!object && st.c.of[root + 1] == NONE) { return 0 }
+    let t = Table.new()
+    t.begin(st, root)
+    let steps: u64 = 0
+    while t.rows.len() <= TASTE_ROWS && steps < TASTE_STEPS && t.step(st, 1) < 2.0 { steps += 1 }
+    let filled: u64 = 0
+    for c in t.cols { filled += c.filled.to_u64() }
+    if t.itself != NONE || t.cols.len() < 2 || filled * 2 < t.cols.len() * std.num.min(t.rows.len(), TASTE_ROWS) { return 0 }
+    if object { 2 } else if (t.cols[0].types | t.cols[1].types) < (1 << ARRAY.to_u32()) { 1 } else { 0 }
+}
+
+priv fn State.objects_in(st: State, root: u64) -> u64 {
+    let n: u64 = 0
+    let k = root + 1
+    while k < st.v.skip[root].to_u64() {
+        if st.v.type_of(k) == OBJECT { n += 1 }
+        k = st.v.skip[k].to_u64()
+    }
+    n
+}
+
+/// The nearest list around a value, or the value itself, that goes into a table. Otherwise `NONE`.
+pub fn State.list_around(st: State, value: u64) -> u32 {
+    let k = value.to_u32()
+    while k != NONE {
+        let card = st.c.of[k.to_u64()]
+        if card != NONE && st.suits(card.to_u64(), st.objects_in(k.to_u64())) > 0 { return k }
+        k = st.v.up[k.to_u64()]
+    }
+    NONE
+}
+
+pub fn Table.look(mut t: Table, st: State) {
+    // Rows of another version may not come back to life.
+    if t.version != st.version { t = Table.new() }
+    t.version = st.version
+    t.seen = 0
+    t.best = []
+    t.objects = Vec.from_fn<u32>(st.c.len()) { _i => 0u32 }
+}
+
+/// Goes through all cards twice: to count the objects in each, then to pick the lists. The best are
+/// in `best`, the longest first.
+pub fn Table.look_on(mut t: Table, st: State, budget: u64) -> f64 {
+    let n = st.c.len()
+    let end = std.num.min(t.seen + budget, n * 2)
+    while t.seen < end {
+        let k = t.seen % n
+        if t.seen < n {
+            if k > 0 && !st.c.has(k, GROUP) && st.v.type_of(st.c.val[k].to_u64()) == OBJECT { t.objects[st.c.outer(k).to_u64()] += 1 }
+        } else {
+            let size = std.u32.MAX.to_u64() - st.c.members[k].to_u64()
+            let full = t.best.len() == MOST_LISTS
+            // Looking closer is only worth it for one that would get a place.
+            if !full || size < t.best[MOST_LISTS - 1].0 {
+                let fit = st.suits(k, t.objects[k].to_u64())
+                let rank = ((3 - fit) << 32) | size
+                if fit > 0 && (!full || rank < t.best[MOST_LISTS - 1].0) {
+                    if full { t.best.truncate(MOST_LISTS - 1) }
+                    let at = t.best.len()
+                    t.best.push((rank, st.c.val[k]))
+                    while at > 0 && t.best[at - 1].0 > rank {
+                        t.best[at] = t.best[at - 1]
+                        at -= 1
+                    }
+                    t.best[at] = (rank, st.c.val[k])
+                }
+            }
+        }
+        t.seen += 1
+    }
+    if t.seen < n * 2 { return t.seen.to_f64() / (n * 2).to_f64() }
+    t.objects = []
+    2.0
+}

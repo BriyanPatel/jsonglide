@@ -1,0 +1,45 @@
+/* The live map is the object of this section, from edge to edge. Behind it stands the card the story is about; below it three quiet steps in a row. */
+/* What follows holds in the middle of the window, so there is room enough above it already. */
+.find { --from: var(--top); --to: var(--mid); padding-bottom: clamp(24px, 3vw, 56px); }
+.bench { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr); gap: 0 clamp(28px, 4vw, 64px); margin-top: clamp(56px, 5.4vw, 88px); }
+.window { grid-column: 1 / -1; z-index: 1; --t: 20px; --r: 16px; --far: 1.5; } .window .lit-face::after { opacity: .45; }
+/* Lantern Head, leaning behind the upper edge of the map. It changes with the file. */
+.lantern { position: absolute; right: 7%; top: -203px; width: 316px; --rx: 12deg; --ry: -16deg; --rz: 5deg; --lean: .35; --t: 15px; }
+.lantern-lit { position: absolute; inset: 0; opacity: 0; transition: opacity 420ms; } .lantern img { width: 100%; height: auto; } .lantern-lit img { height: 100%; }
+.bench[data-is=after] .lantern-lit { opacity: 1; }
+.tasks, .diff { position: relative; z-index: 2; }
+.tasks { grid-column: 1 / 3; display: grid; grid-template-columns: subgrid; counter-reset: task; margin-top: 52px; align-items: start; }
+.tasks button { position: relative; width: calc(100% + 28px); margin-left: -14px; padding: 12px 14px 14px 44px; border-radius: 11px; text-align: left; transition: background-color 160ms; }
+.tasks button::before { counter-increment: task; content: counter(task); position: absolute; left: 14px; top: 12px; color: var(--accent); font-size: 18px; font-weight: 550; line-height: 1.4; }
+.tasks b { display: block; font-size: 18px; line-height: 1.4; font-weight: 550; letter-spacing: -.016em; } .tasks span { display: block; margin-top: 2px; font-size: 15px; line-height: 1.45; color: var(--ink-2); }
+.tasks button[aria-pressed="true"] { background: color-mix(in srgb, var(--face) 80%, transparent); }
+@media (hover: hover) { .tasks button:hover:not([aria-pressed="true"]) { background: var(--press); } }
+.diff { grid-column: 3; margin-top: 60px; min-height: 172px; } .diff pre { min-height: 54px; font: 500 16px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff :is(del, ins) { text-decoration: none; } .diff del { color: var(--bad); } .diff ins { color: var(--text); } .diff del::before { content: "- "; } .diff ins::before { content: "+ "; }
+.diff figcaption { max-width: 340px; margin-top: 6px; font-size: 15px; line-height: 1.5; color: var(--ink-2); } .diff .row { margin-top: 16px; }
+.bench[data-is=before] .diff pre { min-height: 0; }
+.finder { display: flex; align-items: center; gap: 2px; padding: 7px 8px 7px 16px; border-bottom: 1px solid var(--thin); } .finder > svg { flex: none; color: var(--ink-3); }
+.finder input { flex: 1; min-width: 0; height: 42px; padding: 0 10px; font-size: 16px; outline: none; } .finder:focus-within { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 13px 13px 0 0; }
+.finder output { padding-right: 8px; color: var(--ink-2); font-size: 14px; white-space: nowrap; } .finder output.none { color: var(--bad); }
+.window .map { height: clamp(420px, 60vh, 760px); background: var(--mid); } .window .map:focus-visible { border-radius: 0 0 13px 13px; }
+.still, .still :is(picture, img) { position: absolute; inset: 0; width: 100%; height: 100%; } .still img { object-fit: cover; } :root[data-theme="light"] .still .in-dark, :root[data-theme="dark"] .still .in-light { display: none; } .mapped .window .still { visibility: hidden; }
+#start-map { position: absolute; z-index: 2; left: 50%; top: 50%; translate: -50% -50%; box-shadow: 0 10px 24px -8px rgb(var(--shade) / .7); }
+.mapped #start-map, html:not(.mapped) .window .zoom { display: none; }
+.panel { position: absolute; z-index: 2; right: 14px; top: 14px; width: min(364px, 100% - 28px); padding: 13px 15px 15px; border-radius: 12px; background: var(--face); box-shadow: 0 0 0 1px var(--thin), 0 2px 4px rgb(var(--shade) / .2), 0 18px 40px -14px rgb(var(--shade) / .65); cursor: auto; user-select: text; -webkit-user-select: text; }
+.crumbs { display: flex; overflow-x: auto; scrollbar-width: none; font: 500 13px/1.7 var(--mono); } .crumbs button { flex: none; padding: 0 3px; border-radius: 4px; color: var(--ink-2); font: inherit; }
+.crumbs button:not(:last-child)::after { content: "/"; margin-left: 5px; color: var(--ink-3); } .crumbs button:last-child { color: var(--ink); font-weight: 600; }
+.panel label { display: block; margin: 8px 3px 6px; font-size: 14px; color: var(--ink-3); }
+.edit-row { display: flex; gap: 8px; } .edit-row input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border-radius: 9px; background: var(--face-2); font: 500 16px var(--mono); } .edit-row .button { min-height: 40px; }
+.edit-row input.t4 { color: var(--text); } .edit-row input.t3 { color: var(--number); } .edit-row input:is(.t1, .t2) { color: var(--bool); }
+.said { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 10px 3px 0; font-size: 14.5px; line-height: 1.4; color: var(--ink-2); } .result.bad { color: var(--bad); }
+.said:not(:has(.result:not(:empty), .chip:not([hidden]))) { display: none; }
+.map-off { display: none; } :is(.no-map, html:not(.js)) :is(.tasks, .window, .lantern) { display: none; } :is(.no-map, html:not(.js)) .map-off { display: block; } :is(.no-map, html:not(.js)) .bench { display: block; max-width: 560px; }
+@media (max-width: 1000px) {
+  .lantern { width: 220px; top: -152px; right: 4%; } .bench { grid-template-columns: 1fr 1fr; margin-top: 176px; } .diff { grid-column: 1 / -1; margin-top: 28px; }
+}
+@media (max-width: 680px) {
+  .bench { grid-template-columns: minmax(0, 1fr); margin-top: 156px; } .lantern { width: 190px; top: -124px; right: 12px; } .tasks { grid-column: 1; margin-top: 40px; gap: 2px; } .tasks span { display: none; }
+  .window { margin-inline: -10px; } .window .map { height: 56svh; min-height: 380px; } .finder { padding-left: 12px; } .finder .icon { width: 36px; }
+  .diff { padding-left: 30px; margin-top: 18px; } .panel { top: auto; bottom: 10px; right: 10px; left: 10px; width: auto; padding: 9px 11px 11px; } .panel label { margin: 2px 3px; font-size: 13px; } .window .zoom { left: 10px; top: 10px; bottom: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .lantern-lit { transition: none; } }

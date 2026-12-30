@@ -1,0 +1,469 @@
+/// The JSON reader. It never recurses, it can stop after any token and go on later, and it keeps
+/// every value as a pair of offsets into the source. Numbers and strings are never converted, so
+/// big integers, escapes and duplicate keys cannot change.
+namespace atlas
+
+/// "No such index" for every `u32` link in the model.
+pub const NONE: u32 = 4294967295
+
+pub const NULL: u8 = 0
+pub const FALSE: u8 = 1
+pub const TRUE: u8 = 2
+pub const NUMBER: u8 = 3
+pub const STRING: u8 = 4
+pub const ARRAY: u8 = 5
+pub const OBJECT: u8 = 6
+
+/// Low four bits of a kind byte name the type. The rest are flags.
+pub const KIND: u8 = 15
+pub const VAL_ESC: u8 = 16
+pub const KEY_ESC: u8 = 32
+pub const DUP_KEY: u8 = 64
+
+/// Offsets are `u32`, and the last one is `NONE`.
+pub const MAX_BYTES: u64 = 2_000_000_000
+
+/// Every value of the document in reading order, one column per fact. The descendants of value `v`
+/// are `v + 1 .. skip[v]`, so walking to the next sibling is one step.
+pub struct Values {
+    pub kind: Vec<u8>
+    /// The key token with its quotes, or an empty range for array items and the root.
+    pub key_a: Vec<u32>
+    pub key_b: Vec<u32>
+    pub val_a: Vec<u32>
+    pub val_b: Vec<u32>
+    pub up: Vec<u32>
+    pub skip: Vec<u32>
+    /// Only in the map of a comparison: the place a list item has in its own document, see
+    /// compare.blood. Otherwise empty.
+    pub place: Vec<u32>
+}
+
+pub fn Values.new() -> Values {
+    Values { kind: [], key_a: [], key_b: [], val_a: [], val_b: [], up: [], skip: [], place: [] }
+}
+
+pub fn Values.len(v: Values) -> u64 { v.kind.len() }
+
+@inline
+pub fn Values.type_of(v: Values, i: u64) -> u8 { v.kind[i] & KIND }
+
+@inline
+pub fn Values.is_container(v: Values, i: u64) -> bool { (v.kind[i] & KIND) >= ARRAY }
+
+/// A container with nothing in it is shown as a simple field, not as a card of its own.
+@inline
+pub fn Values.is_empty_container(v: Values, i: u64) -> bool {
+    (v.kind[i] & KIND) >= ARRAY && v.skip[i].to_u64() == i + 1
+}
+
+@inline
+pub fn Values.has_key(v: Values, i: u64) -> bool { v.key_b[i] > v.key_a[i] }
+
+@derive(Copy, Eq)
+pub enum Phase {
+    /// A value must come next (the root, after `:`, or after `,` in an array).
+    Value
+    /// Just inside `[`: a value or `]`.
+    FirstItem
+    /// Just inside `{`: a key or `}`.
+    FirstKey
+    /// After `,` in an object: a key.
+    Key
+    /// After a value: `,` or the closing bracket.
+    After
+    /// The root is complete: only white space may follow.
+    Tail
+    Done
+    Failed
+}
+
+@derive(Copy, Eq, Show)
+pub enum Fault {
+    None
+    Empty
+    TooBig
+    BadUtf8
+    WantValue
+    WantKey
+    WantColon
+    WantCommaArray
+    WantCommaObject
+    TrailingComma
+    Unclosed
+    UnclosedString
+    ControlChar
+    BadEscape
+    BadUnicodeEscape
+    BadNumber
+    BadWord
+    ExtraData
+    Comment
+    SingleQuote
+    Mismatched
+}
+
+@derive(Copy)
+pub struct Parser {
+    pub at: u64
+    pub phase: Phase
+    /// The container being filled, or `base` when no value is open.
+    pub open: u32
+    /// `NONE`, or in JSON Lines the list that all lines go into.
+    pub base: u32
+    pub key_a: u32
+    pub key_b: u32
+    pub key_esc: bool
+    pub depth: u32
+    pub max_depth: u32
+    pub fault: Fault
+    pub fault_at: u64
+    /// Bytes skipped at the front: a UTF-8 byte order mark.
+    pub bom: u64
+}
+
+pub fn Parser.new() -> Parser {
+    Parser {
+        at: 0, phase: .Value, open: NONE, base: NONE, key_a: 0, key_b: 0, key_esc: false,
+        depth: 0, max_depth: 0, fault: .None, fault_at: 0, bom: 0,
+    }
+}
+
+pub fn Parser.finished(p: Parser) -> bool { p.phase == .Done || p.phase == .Failed }
+
+priv fn stop(mut p: Parser, fault: Fault, at: u64) {
+    p.fault = fault
+    p.fault_at = at
+    p.phase = .Failed
+}
+
+/// Checks the whole source once: size, UTF-8, byte order mark.
+pub fn Parser.begin(mut p: Parser, d: [u8]) {
+    p = Parser.new()
+    if d.len() > MAX_BYTES {
+        stop(mut p, .TooBig, 0)
+        return
+    }
+    if d.len() >= 3 && d[0] == 0xEF && d[1] == 0xBB && d[2] == 0xBF {
+        p.bom = 3
+        p.at = 3
+    }
+    try { std.bytes.validate_utf8(d)? } catch {
+        std.Malformed { at } => stop(mut p, .BadUtf8, first_of_bad(d, at)),
+    }
+}
+
+/// The check names the byte that cannot follow. When that byte cuts a character short, the fault
+/// starts where the character does.
+priv fn first_of_bad(d: [u8], at: u64) -> u64 {
+    let k = at
+    while k > 0 && at - k < 3 {
+        k -= 1
+        let c = d[k]
+        if c >= 0xC0 {
+            let long: u64 = if c >= 0xF0 { 4 } else if c >= 0xE0 { 3 } else { 2 }
+            return if k + long > at { k } else { at }
+        }
+        if c < 0x80 { return at }
+    }
+    at
+}
+
+@inline
+priv fn blank(c: u8) -> bool { c == ' ' || c == '\n' || c == '\r' || c == '\t' }
+
+@inline
+priv fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+@inline
+priv fn hex_digit(c: u8) -> bool { digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
+
+@derive(Copy)
+pub struct Token {
+    /// One past the last byte, or where the fault is.
+    pub end: u64
+    pub esc: bool
+    pub fault: Fault
+}
+
+/// Reads the string token that opens at `a`.
+pub fn scan_string(d: [u8], a: u64) -> Token {
+    let n = d.len()
+    let esc = false
+    let i = a + 1
+    while i < n {
+        let c = d[i]
+        if c == '"' { return Token { end: i + 1, esc, fault: .None } }
+        if c == '\\' {
+            esc = true
+            if i + 1 >= n { return Token { end: a, esc, fault: .UnclosedString } }
+            let e = d[i + 1]
+            if e == 'u' {
+                for k in 2..6u64 {
+                    if i + k >= n { return Token { end: a, esc, fault: .UnclosedString } }
+                    if !hex_digit(d[i + k]) { return Token { end: i, esc, fault: .BadUnicodeEscape } }
+                }
+                i += 6
+            } else if e == '"' || e == '\\' || e == '/' || e == 'b' || e == 'f' || e == 'n' || e == 'r' || e == 't' {
+                i += 2
+            } else {
+                return Token { end: i, esc, fault: .BadEscape }
+            }
+        } else if c < 32 {
+            let fault: Fault = if c == '\n' || c == '\r' { .UnclosedString } else { .ControlChar }
+            return Token { end: if fault == .UnclosedString { a } else { i }, esc, fault }
+        } else {
+            i += 1
+        }
+    }
+    Token { end: a, esc, fault: .UnclosedString }
+}
+
+/// Reads the number token that opens at `a`: exactly the RFC 8259 grammar.
+pub fn scan_number(d: [u8], a: u64) -> Token {
+    let n = d.len()
+    let i = a
+    if i < n && d[i] == '-' { i += 1 }
+    if i >= n || !digit(d[i]) { return Token { end: i, esc: false, fault: .BadNumber } }
+    if d[i] == '0' {
+        i += 1
+    } else {
+        while i < n && digit(d[i]) { i += 1 }
+    }
+    if i < n && d[i] == '.' {
+        i += 1
+        if i >= n || !digit(d[i]) { return Token { end: i, esc: false, fault: .BadNumber } }
+        while i < n && digit(d[i]) { i += 1 }
+    }
+    if i < n && (d[i] == 'e' || d[i] == 'E') {
+        i += 1
+        if i < n && (d[i] == '+' || d[i] == '-') { i += 1 }
+        if i >= n || !digit(d[i]) { return Token { end: i, esc: false, fault: .BadNumber } }
+        while i < n && digit(d[i]) { i += 1 }
+    }
+    if i < n {
+        let c = d[i]
+        if digit(c) || c == '.' || c == '_' || c == '+' || c == '-' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+            return Token { end: i, esc: false, fault: .BadNumber }
+        }
+    }
+    Token { end: i, esc: false, fault: .None }
+}
+
+priv fn word_at(d: [u8], a: u64, w: [u8]) -> bool {
+    if a + w.len() > d.len() { return false }
+    for k in 0..w.len() {
+        if d[a + k] != w[k] { return false }
+    }
+    let e = a + w.len()
+    if e < d.len() {
+        let c = d[e]
+        if digit(c) || c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { return false }
+    }
+    true
+}
+
+/// Reads one simple value at `a`. The kind is `ARRAY` when the bytes there are not a simple value.
+pub fn scan_scalar(d: [u8], a: u64) -> (u8, Token) {
+    let c = d[a]
+    if c == '"' { return (STRING, scan_string(d, a)) }
+    if c == '-' || digit(c) { return (NUMBER, scan_number(d, a)) }
+    if c == 't' && word_at(d, a, b"true") { return (TRUE, Token { end: a + 4, esc: false, fault: .None }) }
+    if c == 'f' && word_at(d, a, b"false") { return (FALSE, Token { end: a + 5, esc: false, fault: .None }) }
+    if c == 'n' && word_at(d, a, b"null") { return (NULL, Token { end: a + 4, esc: false, fault: .None }) }
+    let fault: Fault = if c == '/' {
+        .Comment
+    } else if c == '\'' {
+        .SingleQuote
+    } else if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$' {
+        .BadWord
+    } else if c == '+' || c == '.' {
+        .BadNumber
+    } else {
+        .WantValue
+    }
+    (ARRAY, Token { end: a, esc: false, fault })
+}
+
+priv fn add_value(mut v: Values, p: Parser, kind: u8, a: u64, b: u64) {
+    let i = v.kind.len()
+    v.kind.push(if p.key_esc { kind | KEY_ESC } else { kind })
+    v.key_a.push(p.key_a)
+    v.key_b.push(p.key_b)
+    v.val_a.push(a.to_u32())
+    v.val_b.push(b.to_u32())
+    v.up.push(p.open)
+    v.skip.push(i.to_u32() + 1)
+}
+
+/// Reads on for about `budget` bytes. Answers true when the document is complete or refused.
+@inline(never)
+pub fn Parser.step(mut p: Parser, d: [u8], mut v: Values, budget: u64) -> bool {
+    let n = d.len()
+    let limit = if budget > n - p.at { n } else { p.at + budget }
+    loop {
+        if p.finished() { return true }
+        let i = p.at
+        while i < n && blank(d[i]) { i += 1 }
+        p.at = i
+        if i >= n {
+            if p.phase == .Tail {
+                p.phase = .Done
+            } else if v.len() == 0 {
+                stop(mut p, .Empty, i)
+            } else {
+                stop(mut p, .Unclosed, i)
+            }
+            return true
+        }
+        if i > limit { return false }
+        let c = d[i]
+        match p.phase {
+            .Value | .FirstItem => {
+                if c == '{' || c == '[' {
+                    let me = v.kind.len().to_u32()
+                    add_value(mut v, p, if c == '{' { OBJECT } else { ARRAY }, i, i + 1)
+                    p.open = me
+                    p.depth += 1
+                    if p.depth > p.max_depth { p.max_depth = p.depth }
+                    p.phase = if c == '{' { .FirstKey } else { .FirstItem }
+                    p.key_a = 0
+                    p.key_b = 0
+                    p.key_esc = false
+                    p.at = i + 1
+                } else if c == ']' && p.phase == .FirstItem {
+                    close(mut p, mut v, i)
+                } else {
+                    let (kind, t) = scan_scalar(d, i)
+                    if t.fault != .None {
+                        // `[1,]` reads better as a stray comma than as a missing value.
+                        let fault = if (c == ']' || c == '}') && p.open != p.base && comma_before(d, i) { Fault.TrailingComma } else { t.fault }
+                        stop(mut p, fault, t.end)
+                    } else {
+                        add_value(mut v, p, if t.esc { kind | VAL_ESC } else { kind }, i, t.end)
+                        p.at = t.end
+                        p.phase = if p.open == p.base { .Tail } else { .After }
+                    }
+                }
+            }
+            .FirstKey | .Key => {
+                if c == '"' {
+                    let t = scan_string(d, i)
+                    if t.fault != .None {
+                        stop(mut p, t.fault, t.end)
+                    } else {
+                        let j = t.end
+                        while j < n && blank(d[j]) { j += 1 }
+                        if j >= n {
+                            stop(mut p, .Unclosed, j)
+                        } else if d[j] != ':' {
+                            stop(mut p, .WantColon, j)
+                        } else {
+                            p.key_a = i.to_u32()
+                            p.key_b = t.end.to_u32()
+                            p.key_esc = t.esc
+                            p.at = j + 1
+                            p.phase = .Value
+                        }
+                    }
+                } else if c == '}' && p.phase == .FirstKey {
+                    close(mut p, mut v, i)
+                } else if c == '}' {
+                    stop(mut p, .TrailingComma, i)
+                } else if c == '\'' {
+                    stop(mut p, .SingleQuote, i)
+                } else if c == '/' {
+                    stop(mut p, .Comment, i)
+                } else {
+                    stop(mut p, .WantKey, i)
+                }
+            }
+            .After => {
+                let object = v.type_of(p.open.to_u64()) == OBJECT
+                if c == ',' {
+                    p.at = i + 1
+                    p.key_a = 0
+                    p.key_b = 0
+                    p.key_esc = false
+                    p.phase = if object { .Key } else { .Value }
+                } else if (c == '}' && object) || (c == ']' && !object) {
+                    close(mut p, mut v, i)
+                } else if c == '}' || c == ']' {
+                    stop(mut p, .Mismatched, i)
+                } else if c == '/' {
+                    stop(mut p, .Comment, i)
+                } else {
+                    stop(mut p, if object { .WantCommaObject } else { .WantCommaArray }, i)
+                }
+            }
+            .Tail => stop(mut p, if c == '/' { .Comment } else { .ExtraData }, i),
+            .Done | .Failed => return true,
+        }
+    }
+}
+
+priv fn close(mut p: Parser, mut v: Values, i: u64) {
+    let me = p.open.to_u64()
+    v.val_b[me] = i.to_u32() + 1
+    v.skip[me] = v.kind.len().to_u32()
+    p.open = v.up[me]
+    p.depth -= 1
+    p.at = i + 1
+    p.phase = if p.open == p.base { .Tail } else { .After }
+}
+
+priv fn comma_before(d: [u8], at: u64) -> bool {
+    let i = at
+    while i > 0 && blank(d[i - 1]) { i -= 1 }
+    i > 0 && d[i - 1] == ','
+}
+
+/// Line and column of a byte offset, both from 1. A column counts characters, not bytes.
+/// `\n`, `\r\n` and a lone `\r` each end a line.
+pub fn line_col(d: [u8], at: u64) -> (u64, u64) {
+    let line: u64 = 1
+    let start: u64 = 0
+    let end = if at < d.len() { at } else { d.len() }
+    let i: u64 = 0
+    while i < end {
+        let c = d[i]
+        if c == '\n' || (c == '\r' && !(i + 1 < d.len() && d[i + 1] == '\n')) {
+            line += 1
+            start = i + 1
+        }
+        i += 1
+    }
+    if start == 0 && d.len() >= 3 && d[0] == 0xEF && d[1] == 0xBB && d[2] == 0xBF && end >= 3 { start = 3 }
+    let col: u64 = 1
+    for k in start..end {
+        if (d[k] & 0xC0) != 0x80 { col += 1 }
+    }
+    (line, col)
+}
+
+/// What went wrong, in words a person can act on.
+pub fn Fault.message(f: Fault) -> str {
+    match f {
+        .None => "No error",
+        .Empty => "There is nothing here to read",
+        .TooBig => "The file is larger than 2 GB",
+        .BadUtf8 => "This byte is not valid UTF-8 text",
+        .WantValue => "A value should start here",
+        .WantKey => "A key in double quotes should start here",
+        .WantColon => "A colon should follow the key",
+        .WantCommaArray => "A comma or a closing ] should come here",
+        .WantCommaObject => "A comma or a closing } should come here",
+        .TrailingComma => "The comma before this bracket has nothing after it",
+        .Unclosed => "The text ends before the document is closed",
+        .UnclosedString => "This string has no closing quote on its line",
+        .ControlChar => "A raw control character is not allowed in a string",
+        .BadEscape => "This backslash escape does not exist in JSON",
+        .BadUnicodeEscape => "\\u needs four hex digits",
+        .BadNumber => "This is not a valid JSON number",
+        .BadWord => "Only true, false and null can stand without quotes",
+        .ExtraData => "The document already ended before this point",
+        .Comment => "JSON does not allow comments",
+        .SingleQuote => "JSON strings use double quotes",
+        .Mismatched => "This bracket does not match the one that is open",
+    }
+}

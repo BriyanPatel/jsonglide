@@ -1,0 +1,10 @@
+/// jsonglide: the core of a JSON map, compiled to freestanding wasm32.
+/// No host imports, no capabilities. The only FFI symbols are its own exports.
+Package {
+    name: "atlas"
+    src: "."
+    deps: []
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["atlas_*"] }
+}

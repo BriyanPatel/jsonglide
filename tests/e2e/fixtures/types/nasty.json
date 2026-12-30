@@ -1,0 +1,14 @@
+{
+  "people": [
+    {"id": 1, "userName": "a", "URLPath": "/", "home_address": {"street": "s", "zip": 1}, "work_address": {"street": "t", "zip": 2}, "born": "2001-02-28", "type": "x", "score": 1.500, "wide": 12345678901234567890, "huge": 123456789012345678901234567890, "tags": [], "mix": 1, "nothing": null, "class": "c", "self": true, "Self": 1},
+    {"id": -9223372036854775808, "userName": "b", "URLPath": "/", "home_address": null, "work_address": {"street": "t", "zip": 2}, "born": "2024-12-31", "type": "x", "score": 2, "wide": 5, "huge": 1, "tags": ["a", null], "mix": "s", "nothing": null, "class": "c", "self": false, "Self": 2, "nick": "n", "far": 1e400, "long": 0.12345678901234567890}
+  ],
+  "by day": {"2024-01-01": {"sold": 1}, "2024-01-02": {"sold": 2, "back": [null, 1.0]}, "2024-01-03": null},
+  "tree": {"name": "a", "children": [{"name": "b", "children": [{"name": "c", "children": []}]}, {"name": "d", "children": []}]},
+  "chain": {"value": 1, "next": {"value": 2, "next": {"value": 3, "next": null}}},
+  "orders": [{"total": 1, "items": [{"sku": "a", "options": [[{"size": "L"}]]}], "at": "2024-01-01T10:00:00Z"}],
+  "carts": [{"items": [{"sku": "b", "count": 1}]}],
+  "string": {"Vec": 1}, "option": {"Some": 2.5}, "date": {"list": [1]}, "Record": {"a": {"list": "x"}},
+  "empty": {}, "pairs": [[1, 2], [3, 4]], "what": {"in": [1, "a", [1], {"q": 1}, null, true]},
+  "odd keys": {"": 1, "a,b": 2, "a\"b": 3, "a\\b": 4, "a`b": 5, "-": 6, "1st": 7, "😀": 8, "$ref": 9, "a.b": 10, "a-b": 11, "a_b": 12, "aB": 13, "\u202e*/": 14, "línea": 15, "名前": 16, "नाम": 17, "İx": 18, "ﬁ": 19, "line\nbreak": 20, "</script>": 21, "__proto__": 22, "constructor": 23, "${x}": 24, "\u2028": 25, "e\u0301": 26, "é": 27, "ID": 28, "id": 29, "Id": 30, "_": 31, "#[x]": 32, "toString": 33, "hashCode": 34, "component1": 35, "copy": 36, "type": "t", "object": "o", "val": "v", "func": "f", "enum": "e", "async": "a", "gen": "g", "crate": "k", "super": "s", "fun": "n", "typeof": "y", "when": "2024-01-01 10:00:00"}
+}

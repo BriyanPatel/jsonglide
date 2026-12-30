@@ -1,0 +1,102 @@
+<section class="part can" id="can" data-part="can">
+  <div class="scene forms">
+    <i class="via" data-road-in="top / none" data-road-out="bottom / none" data-road-turn="30"></i><i class="via end" data-road-in="bottom / none" data-road-out="bottom / none"></i>
+    <div class="pin forms-pin"><div class="wide">
+      <div class="forms-text">
+        <h2>What it can do</h2>
+        <!-- if: does.formats -->
+        <h3>{{does.formats.title}}</h3>
+        <p class="soft">{{does.formats.text}}</p>
+        <!-- /if -->
+      </div>
+      <!-- if: does.formats -->
+      <div class="forms-view">
+        <i class="wire" aria-hidden="true"></i>
+        <div class="files" aria-hidden="true">
+          <!-- /if -->
+          <!-- if: works.csv -->
+          <div class="file lit-slab"><b>hebrides.csv</b><pre data-from="sample">{{sample.csv.before}}<mark>{{sample.csv.line}}</mark>{{sample.csv.after}}</pre></div>
+          <!-- /if -->
+          <!-- if: works.jsonl -->
+          <div class="file lit-slab"><b>hebrides.jsonl</b><pre data-from="sample">{{sample.jsonl.before}}<mark>{{sample.jsonl.line}}</mark>{{sample.jsonl.after}}</pre></div>
+          <!-- /if -->
+          <!-- if: works.yaml -->
+          <div class="file lit-slab"><b>hebrides.yaml</b><pre data-from="sample">{{sample.yaml.before}}<mark>{{sample.yaml.line}}</mark>{{sample.yaml.after}}</pre></div>
+          <!-- /if -->
+          <!-- if: works.xml -->
+          <div class="file lit-slab"><b>hebrides.xml</b><pre data-from="sample">{{sample.xml.before}}<mark>{{sample.xml.line}}</mark>{{sample.xml.after}}</pre></div>
+          <!-- /if -->
+          <!-- if: does.formats -->
+        </div>
+        <x-lit class="forms-card seam" picture="do-csv" w="964" h="1124" alt="A card of the map: the light Arrow Sound with its nine values"></x-lit>
+      </div>
+      <!-- /if -->
+    </div></div>
+  </div>
+
+  <!-- if: does.app -->
+  <div class="scene both">
+    <i class="via" data-road-in="top / none" data-road-out="bottom / none"></i><i class="via end" data-road-in="bottom / none" data-road-out="bottom / none"></i>
+    <div class="pin both-pin"><div class="wide">
+      <div class="both-text map-text"><h3>{{does.app.title}}</h3><p class="soft">{{does.app.text}}</p></div>
+      <!-- /if -->
+      <!-- if: does.table -->
+      <div class="both-text table-text"><h3>{{does.table.title}}</h3><p class="soft">{{does.table.text}}</p></div>
+      <!-- /if -->
+      <!-- if: does.app -->
+      <div class="turner">
+        <i class="turner-shade"></i>
+        <div class="block">
+          <i class="rim-top"></i><i class="rim-foot"></i><i class="rim-left"></i><i class="rim-right"></i>
+          <div class="side-map"><x-picture name="app" w="{{shot.w}}" h="{{shot.h}}" alt="{{does.appAlt}}"></div>
+          <!-- /if -->
+          <!-- if: does.table -->
+          <div class="side-table"><x-picture name="table" w="{{shot.w}}" h="{{shot.h}}" alt="The same file as a table, sorted by height and filtered for Reef"></div>
+          <!-- /if -->
+          <!-- if: does.app -->
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <!-- /if -->
+
+  <!-- if: does.jq -->
+  <div class="wide jq">
+    <div class="jq-view">
+      <x-lit class="jq-panel" picture="do-jq" w="1288" h="1700" alt="The jq panel: a filter counts the lights and the red lights of each sea, and its result stands below" data-road-in="top 62% / none"></x-lit>
+      <x-lit class="jq-map seam" picture="do-jq-map" w="1160" h="1320" alt="The result as a map: a card for each sea, with its number of lights and of red ones" data-road-out="bottom 62% / none"></x-lit>
+    </div>
+    <div class="jq-text"><h3>{{does.jq.title}}</h3><p class="soft">{{does.jq.text}}</p></div>
+  </div>
+  <!-- /if -->
+
+  <div class="wide pair">
+    <!-- if: does.types -->
+    <div class="types">
+      <div class="types-view">
+        <x-lit class="types-code" picture="do-types" w="1288" h="2176" alt="TypeScript made from lights.json: interfaces for Lights, Sea, Light, Position and Keeper" data-road-in="top 78% / none"></x-lit>
+        <x-lit class="types-card near-lit" picture="lantern-dark" w="740" h="762" alt="The card of one light, Lantern Head"></x-lit>
+      </div>
+      <h3>{{does.types.title}}</h3><p class="soft">{{does.types.text}}</p>
+    </div>
+    <!-- /if -->
+    <!-- if: does.schema -->
+    <div class="schema">
+      <h3>{{does.schema.title}}</h3><p class="soft">{{does.schema.text}}</p>
+      <div class="schema-view">
+        <x-lit class="schema-list" picture="do-faults" w="1136" h="1920" alt="Eight faults in lights.json, each with its path and the rule it breaks" data-road-out="bottom 54.3% / none"></x-lit>
+        <x-lit class="schema-card near-lit" picture="do-fault" w="1004" h="1230" alt="The card of the light Widow Point. Its colour is written whtie, and the row is marked"></x-lit>
+      </div>
+    </div>
+    <!-- /if -->
+  </div>
+
+  <div class="wide cannot" id="cannot">
+    <h3>What it can’t do yet</h3>
+    <ul>
+      <!-- each: cannot -->
+      <li>{{.text}}</li>
+      <!-- /each -->
+    </ul>
+  </div>
+</section>

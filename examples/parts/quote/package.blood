@@ -1,0 +1,8 @@
+/// A small package that becomes a WebAssembly file of its own. It borrows from the core.
+Package {
+    name: "quote"
+    deps: [Dep { name: "atlas", allow_ffi: true }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["quote_*"] }
+}

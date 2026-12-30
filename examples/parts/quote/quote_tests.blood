@@ -1,0 +1,7 @@
+namespace quote
+
+test "a line becomes a JSON string" {
+    let out: [u8; 16] = [0; 16]
+    let want: [u8] = "\"a\\\"b\""
+    assert quote_line("a\"b", mut out) == 6 && out[0..6].eq(want)
+}

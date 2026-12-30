@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No such page: JSONGlide</title>
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml">
+<script>
+  (() => { let c = null; try { c = localStorage.getItem('jsonglide.site.theme'); } catch {} document.documentElement.dataset.theme = c || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); })();
+</script>
+<link rel="stylesheet" href="/src/look.css">
+<link rel="stylesheet" href="/src/lost.css">
+</head>
+<body>
+<main class="lost">
+  <a class="mark" href="%BASE_URL%" aria-label="JSONGlide, to the start">{{logo}}</a>
+  <div class="lost-map" aria-hidden="true">
+    <x-lit class="lost-from"><b>jsonglide</b><span>app</span><span>{ }</span></x-lit>
+    <i class="lost-road"></i>
+    <p class="lost-gap" id="lost-path">?</p>
+  </div>
+  <h1>This path leads nowhere</h1>
+  <p>There is no page at this address. It may have moved, or the link has a typing mistake.</p>
+  <div class="row"><a class="button" href="%BASE_URL%">Go to the start</a><a class="button plain" href="%BASE_URL%app/">Open the app</a></div>
+</main>
+<script>document.getElementById('lost-path').textContent = (location.pathname.split('/').filter(Boolean).pop() || '?').slice(0, 22);</script>
+</body>
+</html>

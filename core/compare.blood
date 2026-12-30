@@ -1,0 +1,43 @@
+/// What the map needs to show a comparison: a document made of two, in which an item of a list goes
+/// by its place in the document it comes from, and a start from the map that was there before.
+/// The comparison itself is in `parts/compare`.
+namespace atlas
+
+/// Top bit of a place: the item is only in the old document.
+pub const GONE: u32 = 2147483648
+
+/// Whether item `k`, the one after `seen` others, is the one a path calls `index`.
+@inline
+pub fn Values.is_place(v: Values, k: u64, seen: u64, index: u64) -> bool {
+    if v.place.is_empty() || v.place[k] == NONE { seen == index } else { v.place[k].to_u64() == index }
+}
+
+/// Takes the places of list items, two numbers each: the value and its place.
+pub fn State.places(mut st: State, pairs: [u32]) {
+    st.v.place = Vec.filled<u32>(st.v.len(), NONE)
+    for i in 0..pairs.len() / 2 {
+        let v = pairs[i * 2].to_u64()
+        if v >= st.v.len() { continue }
+        st.v.place[v] = pairs[i * 2 + 1]
+        if st.c.of[v] != NONE {
+            let card = st.c.of[v].to_u64()
+            st.c.ord[card] = pairs[i * 2 + 1] & ~GONE
+            st.c.fit(st.src, st.v, card)
+        }
+    }
+    st.c.arrange()
+    st.reindex()
+}
+
+/// Lets the cards come from where they were on another map: x, y, width and height of its branch
+/// for each card, or a width below 0 for a card that was not there. Those appear in their place.
+pub fn State.enter(mut st: State, from: [f32], now: f64) {
+    let n = st.c.len()
+    if st.cam.calm || n > MOTION_CAP || from.len() < n * 4 { return }
+    let pose = Pose.with_capacity(n)
+    for i in 0..n {
+        let w = from[i * 4 + 2].to_f64()
+        if w < 0.0 { pose.push(st.c.x[i], st.c.y[i], 0.0, 0.0, 0.0, st.c.sw[i], st.c.sh[i]) } else { pose.push(from[i * 4].to_f64(), from[i * 4 + 1].to_f64(), 0.0, 0.0, if st.c.has(i, HIDDEN) { 0.0 } else { 1.0 }, w, from[i * 4 + 3].to_f64()) }
+    }
+    st.m.begin(move pose, now)
+}

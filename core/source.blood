@@ -1,0 +1,198 @@
+/// The source text as rows for the panel, and rewriting its white space.
+namespace atlas
+
+/// Where each row of text starts. A line longer than `wrap` bytes is cut into several rows, so a
+/// minified file can be scrolled like any other. Zero means no cutting.
+pub struct Rows {
+    pub start: Vec<u32>
+    /// Line number of each row, from 1.
+    pub line: Vec<u32>
+    pub wrap: u64
+}
+
+pub fn Rows.new() -> Rows { Rows { start: [], line: [], wrap: 0 } }
+
+pub fn Rows.build(mut r: Rows, d: [u8], wrap: u64) {
+    r.start.clear()
+    r.line.clear()
+    r.wrap = wrap
+    r.start.push(0)
+    r.line.push(1)
+    let n = d.len()
+    let line: u32 = 1
+    let from: u64 = 0
+    while from < n {
+        let nl = std.bytes.find_byte2(d, from, n, '\n', '\r')
+        let at = from
+        if wrap > 0 {
+            while nl - at > wrap {
+                at += wrap
+                // Never cut inside a character.
+                while (d[at] & 0xC0) == 0x80 { at -= 1 }
+                r.start.push(at.to_u32())
+                r.line.push(line)
+            }
+        }
+        if nl >= n { return }
+        from = nl + if d[nl] == '\r' && nl + 1 < n && d[nl + 1] == '\n' { 2 } else { 1 }
+        line += 1
+        r.start.push(from.to_u32())
+        r.line.push(line)
+    }
+}
+
+/// The row that holds byte `at`.
+pub fn Rows.of_byte(r: Rows, at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = r.start.len()
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if r.start[mid].to_u64() <= at { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
+/// Bytes of row `i` without its line ending.
+pub fn Rows.span(r: Rows, d: [u8], i: u64) -> (u64, u64) {
+    let a = r.start[i].to_u64()
+    let b = if i + 1 < r.start.len() { r.start[i + 1].to_u64() } else { d.len() }
+    while b > a && (d[b - 1] == '\n' || d[b - 1] == '\r') { b -= 1 }
+    (a, b)
+}
+
+/// The deepest value whose key or text covers byte `at`.
+pub fn value_at(v: Values, at: u64) -> u32 {
+    if v.len() == 0 { return NONE }
+    let i: u64 = 0
+    loop {
+        if !v.is_container(i) { return i.to_u32() }
+        let k = i + 1
+        let end = v.skip[i].to_u64()
+        // Children are in order, so the last one that starts at or before the byte is the one.
+        let lo = NONE
+        while k < end {
+            let a = if v.has_key(k) { v.key_a[k] } else { v.val_a[k] }
+            if a.to_u64() > at { break }
+            if at <= v.val_b[k].to_u64() { lo = k.to_u32() }
+            k = v.skip[k].to_u64()
+        }
+        if lo == NONE { return i.to_u32() }
+        i = lo.to_u64()
+    }
+}
+
+/// Token classes for colouring: 0 punctuation, 1 key, 2 string, 3 number, 4 true or false, 5 null.
+/// Writes `(start, end, class)` for the tokens that touch `a..b`.
+pub fn tokens(v: Values, a: u64, b: u64, mut out: [u32]) -> u64 {
+    let n: u64 = 0
+    // The first value that ends after `a`: descend, skipping whole subtrees.
+    let i: u64 = 0
+    while i < v.len() && n + 6 <= out.len() {
+        if v.val_b[i].to_u64() <= a {
+            i = v.skip[i].to_u64()
+            continue
+        }
+        let from = if v.has_key(i) { v.key_a[i] } else { v.val_a[i] }
+        if from.to_u64() >= b { break }
+        if v.has_key(i) && v.key_b[i].to_u64() > a {
+            out[n] = v.key_a[i]
+            out[n + 1] = v.key_b[i]
+            out[n + 2] = 1
+            n += 3
+        }
+        let t = v.type_of(i)
+        if t < ARRAY && v.val_a[i].to_u64() < b {
+            out[n] = v.val_a[i]
+            out[n + 1] = v.val_b[i]
+            out[n + 2] = if t == STRING { 2 } else if t == NUMBER { 3 } else if t == NULL { 5 } else { 4 }
+            n += 3
+        }
+        i += 1
+    }
+    n
+}
+
+/// The same classes for text that cannot be read as JSON, judged by letters alone. A string in JSON
+/// never crosses a line, so reading from the start of the line is enough.
+pub fn rough_tokens(d: [u8], a: u64, b: u64, mut out: [u32]) -> u64 {
+    let i = a
+    while i > 0 && d[i - 1] != '\n' && a - i < 65536 { i -= 1 }
+    if i > 0 && d[i - 1] != '\n' { return 0 }
+    let end = std.num.min(b, d.len())
+    let n: u64 = 0
+    while i < end && n + 3 <= out.len() {
+        let c = d[i]
+        let from = i
+        let class: u32 = 0
+        i += 1
+        if c == '"' {
+            while i < d.len() && d[i] != '"' && d[i] != '\n' { i += if d[i] == '\\' && i + 1 < d.len() && d[i + 1] != '\n' { 2 } else { 1 } }
+            if i < d.len() && d[i] == '"' { i += 1 }
+            let k = i
+            while k < d.len() && (d[k] == ' ' || d[k] == '\t') { k += 1 }
+            class = if k < d.len() && d[k] == ':' { 1 } else { 2 }
+        } else if wordy(c) {
+            while i < d.len() && wordy(d[i]) { i += 1 }
+            let word = d[from..i]
+            class = if c == '-' || (c >= '0' && c <= '9') { 3 } else if word.eq(b"true") || word.eq(b"false") { 4 } else if word.eq(b"null") { 5 } else { 0 }
+        }
+        if class != 0 && i > a {
+            out[n] = from.to_u32()
+            out[n + 1] = i.to_u32()
+            out[n + 2] = class
+            n += 3
+        }
+    }
+    n
+}
+
+priv fn wordy(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '+' || c == '.'
+}
+
+priv fn new_line(mut out: std.bytes.Bytes, depth: u64, indent: u64) {
+    out.push_byte('\n')
+    for _i in 0..depth * indent { out.push_byte(' ') }
+}
+
+/// Rewrites white space only: every key and value keeps its bytes. An indent of zero minifies.
+pub fn rewrite(d: [u8], v: Values, indent: u64, mut out: std.bytes.Bytes) {
+    rewrite_value(d, v, 0, indent, mut out)
+    if indent > 0 { out.push_byte('\n') }
+}
+
+/// The same for one value, without its key.
+@inline(never)
+pub fn rewrite_value(d: [u8], v: Values, value: u64, indent: u64, mut out: std.bytes.Bytes) {
+    // Containers still open.
+    let open: Vec<u32> = []
+    for i in value..v.skip[value].to_u64() {
+        while open.len() > 0 && v.skip[open[open.len() - 1].to_u64()].to_u64() <= i { shut(v, mut open, indent, mut out) }
+        if open.len() > 0 {
+            if v.up[i].to_u64() + 1 != i { out.push_byte(',') }
+            if indent > 0 { new_line(mut out, open.len(), indent) }
+        }
+        if v.has_key(i) && i > value {
+            out.push_bytes(d[v.key_a[i].to_u64()..v.key_b[i].to_u64()])
+            out.push_byte(':')
+            if indent > 0 { out.push_byte(' ') }
+        }
+        let t = v.type_of(i)
+        if t < ARRAY {
+            out.push_bytes(d[v.val_a[i].to_u64()..v.val_b[i].to_u64()])
+        } else if v.is_empty_container(i) {
+            out.push_str(if t == OBJECT { "{}" } else { "[]" })
+        } else {
+            out.push_byte(if t == OBJECT { '{' } else { '[' })
+            open.push(i.to_u32())
+        }
+    }
+    while open.len() > 0 { shut(v, mut open, indent, mut out) }
+}
+
+priv fn shut(v: Values, mut open: Vec<u32>, indent: u64, mut out: std.bytes.Bytes) {
+    let k = open[open.len() - 1].to_u64()
+    open.truncate(open.len() - 1)
+    if indent > 0 { new_line(mut out, open.len(), indent) }
+    out.push_byte(if v.type_of(k) == OBJECT { '}' } else { ']' })
+}

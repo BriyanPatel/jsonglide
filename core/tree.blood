@@ -1,0 +1,210 @@
+/// The document as an indented tree: which branches are open, and which value each row shows.
+namespace atlas
+
+/// Every so many rows the tree remembers the value, so that any row is a short walk away.
+const TREE_STEP: u64 = 128
+/// Up to so many cards the open branches are found again by their path when the text has changed.
+/// A document that can be typed in is far smaller.
+const TREE_SMALL: u64 = 200_000
+/// At the start as many levels are open as fit into so many rows.
+const TREE_FIRST: u64 = 100
+
+pub struct Tree {
+    /// The version of the document that the numbers below belong to.
+    pub version: u32
+    pub values: u64
+    /// For each card 1 when its members are listed.
+    pub open: Vec<u8>
+    pub stops: Vec<u32>
+    pub size: u64
+    /// What the path of each card hashes to, in small documents.
+    pub paths: Vec<u64>
+}
+
+pub fn Tree.new() -> Tree { Tree { version: 0, values: 0, open: [], stops: [], size: 0, paths: [] } }
+
+@overflow(wrap)
+priv fn mix(a: u64, b: u64) -> u64 {
+    let h = (a ^ b) * 0x9E3779B97F4A7C15
+    h ^ (h >> 29)
+}
+
+priv fn State.path_marks(st: State) -> Vec<u64> {
+    let out: Vec<u64> = [1u64]
+    for k in 1..st.c.len() {
+        let i = st.c.val[k].to_u64()
+        let step = if st.v.has_key(i) { key_hash(st.src, st.v, i) } else { st.c.ord[k].to_u64() }
+        out.push(mix(out[st.c.outer(k).to_u64()], step))
+    }
+    out
+}
+
+/// Begins with a document, or goes on after it has changed: what was open stays open.
+pub fn Tree.start(mut t: Tree, st: State) {
+    let n = st.c.len()
+    let was = std.mem.replace(mut t.open, [])
+    let old = std.mem.replace(mut t.paths, [])
+    if n <= TREE_SMALL { t.paths = st.path_marks() }
+    if was.len() > 0 && old.len() == was.len() && t.paths.len() == n {
+        let set: Vec<(u64, u32)> = []
+        for k in 0..was.len() {
+            if was[k] == 1 { set.push((old[k], 0)) }
+        }
+        sort_pairs(mut set)
+        for k in 0..n {
+            let me = t.paths[k]
+            let at = std.slice.partition_point(set) { x => x.0 < me }
+            t.open.push(if at < set.len() && set[at].0 == me { 1 } else { 0 })
+        }
+    } else if was.len() == n && t.values == st.v.len() {
+        // Only the white space is another.
+        t.open = move was
+    } else {
+        t.open = zeros(n)
+        t.level(st, st.first_levels())
+    }
+    t.version = st.version
+    t.values = st.v.len()
+    t.build(st)
+}
+
+priv fn State.first_levels(st: State) -> u32 {
+    let sums: Vec<u64> = []
+    for k in 0..st.c.len() {
+        if st.c.has(k, GROUP) { continue }
+        let at = st.level(k).to_u64()
+        sums.reserve(std.num.max(at + 1, sums.len()) - sums.len())
+        while sums.len() <= at { sums.push(0) }
+        sums[at] += st.c.members[k].to_u64()
+    }
+    let rows: u64 = 1
+    let depth: u32 = 0
+    for s in sums {
+        rows += s
+        if depth > 0 && rows > TREE_FIRST { break }
+        depth += 1
+    }
+    depth
+}
+
+/// Opens every branch above `depth` and closes the rest.
+pub fn Tree.level(mut t: Tree, st: State, depth: u32) {
+    for k in 0..t.open.len() { t.open[k] = if st.level(k) < depth { 1 } else { 0 } }
+}
+
+pub fn Tree.is_open(t: Tree, st: State, i: u64) -> bool {
+    let card = st.c.of[i]
+    card != NONE && t.open[card.to_u64()] == 1
+}
+
+@inline
+priv fn Tree.after(t: Tree, st: State, i: u64) -> u64 { if t.is_open(st, i) { i + 1 } else { st.v.skip[i].to_u64() } }
+
+/// Numbers the rows again after branches were opened or closed.
+@inline(never)
+pub fn Tree.build(mut t: Tree, st: State) {
+    t.stops.clear()
+    let n = st.v.len()
+    let i: u64 = 0
+    let row: u64 = 0
+    while i < n {
+        if row % TREE_STEP == 0 { t.stops.push(i.to_u32()) }
+        row += 1
+        i = t.after(st, i)
+    }
+    t.size = row
+}
+
+pub fn Tree.value_at(t: Tree, st: State, row: u64) -> u64 {
+    let i = t.stops[row / TREE_STEP].to_u64()
+    for _k in 0..row % TREE_STEP { i = t.after(st, i) }
+    i
+}
+
+/// The row of a value, or the largest number when a closed branch hides it.
+pub fn Tree.row_of(t: Tree, st: State, value: u64) -> u64 {
+    let k = st.v.up[value]
+    while k != NONE {
+        if !t.is_open(st, k.to_u64()) { return std.u64.MAX }
+        k = st.v.up[k.to_u64()]
+    }
+    let me = value.to_u32()
+    let at = std.slice.partition_point(t.stops) { x => x <= me } - 1
+    let i = t.stops[at].to_u64()
+    let row = at * TREE_STEP
+    while i < value {
+        i = t.after(st, i)
+        row += 1
+    }
+    row
+}
+
+/// Opens or closes a branch, `deep` with all below it.
+pub fn Tree.toggle(mut t: Tree, st: State, value: u64, deep: bool) {
+    let card = st.c.of[value]
+    if card == NONE { return }
+    let k = card.to_u64()
+    let to: u8 = if t.open[k] == 1 { 0 } else { 1 }
+    t.open[k] = to
+    if deep {
+        for j in k + 1..st.c.skip[k].to_u64() { t.open[j] = to }
+    }
+    t.build(st)
+}
+
+/// Opens what hides a value.
+pub fn Tree.reveal(mut t: Tree, st: State, value: u64) {
+    let changed = false
+    let k = st.v.up[value]
+    while k != NONE {
+        if !t.is_open(st, k.to_u64()) {
+            t.open[st.c.of[k.to_u64()].to_u64()] = 1
+            changed = true
+        }
+        k = st.v.up[k.to_u64()]
+    }
+    if changed { t.build(st) }
+}
+
+/// Numbers of each row for the page: value, depth, position in its parent, that position as it is
+/// shown, members of the parent, own members, and [[State.signs]].
+pub fn Tree.rows(t: Tree, st: State, from: u64, count: u64, mut out: Vec<u32>) {
+    if from >= t.size { return }
+    let i = t.value_at(st, from)
+    let depth: u64 = 0
+    let k = st.v.up[i]
+    while k != NONE {
+        depth += 1
+        k = st.v.up[k.to_u64()]
+    }
+    // The position of the last row seen at each depth, so that only the first needs a walk.
+    let last: Vec<u32> = []
+    for _n in 0..count {
+        last.truncate(depth + 1)
+        last.reserve(depth + 1 - last.len())
+        while last.len() <= depth { last.push(NONE) }
+        let up = st.v.up[i]
+        let place: u64 = if last[depth] != NONE { last[depth].to_u64() + 1 } else { st.v.ordinal(i) }
+        last[depth] = place.to_u32()
+        let card = st.c.of[i]
+        out.push(i.to_u32())
+        out.push(depth.to_u32())
+        out.push(place.to_u32())
+        out.push(if up == NONE { 0 } else { st.c.number(up.to_u64(), place).to_u32() })
+        out.push(if up == NONE { 1 } else { st.c.members[st.c.of[up.to_u64()].to_u64()] })
+        out.push(if card == NONE { 0 } else { st.c.members[card.to_u64()] })
+        out.push(st.signs(i) | if t.is_open(st, i) { SIGN_OPEN } else { 0 })
+        let next = t.after(st, i)
+        if next >= st.v.len() { break }
+        if next == i + 1 && t.is_open(st, i) {
+            depth += 1
+        } else {
+            let p = up
+            while p != st.v.up[next] {
+                p = st.v.up[p.to_u64()]
+                depth -= 1
+            }
+        }
+        i = next
+    }
+}

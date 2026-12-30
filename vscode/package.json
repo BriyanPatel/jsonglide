@@ -1,0 +1,169 @@
+{
+  "name": "jsonglide",
+  "displayName": "JSONGlide",
+  "description": "See a JSON file as a map you can fly through, beside its text. Made for large files. Nothing leaves your computer.",
+  "version": "0.1.0",
+  "publisher": "keyframery",
+  "license": "MIT",
+  "icon": "icons/icon.png",
+  "galleryBanner": {
+    "color": "#0c161b",
+    "theme": "dark"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "json",
+    "graph",
+    "viewer",
+    "map",
+    "large files"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BriyanPatel/jsonglide.git"
+  },
+  "qna": false,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./dist/node.js",
+  "browser": "./dist/web.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "jsonglide.open",
+        "title": "Open as Map",
+        "category": "JSONGlide",
+        "icon": {
+          "light": "icons/map-light.svg",
+          "dark": "icons/map-dark.svg"
+        }
+      },
+      {
+        "command": "jsonglide.openSelection",
+        "title": "Open Selection as Map",
+        "category": "JSONGlide"
+      },
+      {
+        "command": "jsonglide.showOnMap",
+        "title": "Show This Line on the Map",
+        "category": "JSONGlide"
+      },
+      {
+        "command": "jsonglide.showText",
+        "title": "Go to the Text",
+        "category": "JSONGlide",
+        "icon": "$(go-to-file)"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "jsonglide.open",
+          "group": "navigation@30",
+          "when": "!explorerResourceIsFolder && (resourceLangId =~ /^json[cl]?$/ || resourceExtname =~ /^\\.(json|jsonl|ndjson|geojson|topojson|har|ipynb|webmanifest)$/i)"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "jsonglide.open",
+          "group": "navigation",
+          "when": "!activeCustomEditorId && (resourceLangId =~ /^json[cl]?$/ || resourceExtname =~ /^\\.(json|jsonl|ndjson|geojson|topojson|har|webmanifest)$/i)"
+        },
+        {
+          "command": "jsonglide.showText",
+          "group": "navigation",
+          "when": "activeCustomEditorId =~ /^jsonglide\\./ || activeWebviewPanelId == jsonglide.selection"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "jsonglide.open",
+          "group": "3_open",
+          "when": "resourceLangId =~ /^json[cl]?$/ || resourceExtname =~ /^\\.(json|jsonl|ndjson|geojson|topojson|har|webmanifest)$/i"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "jsonglide.showOnMap",
+          "group": "navigation@50",
+          "when": "editorLangId =~ /^json[cl]?$/ && !editorHasSelection"
+        },
+        {
+          "command": "jsonglide.openSelection",
+          "group": "navigation@50",
+          "when": "editorHasSelection"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "jsonglide.showText",
+          "when": "activeCustomEditorId =~ /^jsonglide\\./ || activeWebviewPanelId == jsonglide.selection"
+        },
+        {
+          "command": "jsonglide.showOnMap",
+          "when": "editorIsOpen"
+        }
+      ]
+    },
+    "customEditors": [
+      {
+        "viewType": "jsonglide.map",
+        "displayName": "JSONGlide Map",
+        "priority": "option",
+        "selector": [
+          {
+            "filenamePattern": "*.{json,jsonl,ndjson,geojson,topojson,har,webmanifest}"
+          }
+        ]
+      },
+      {
+        "viewType": "jsonglide.large",
+        "displayName": "JSONGlide Map of a Large File",
+        "priority": "option",
+        "selector": [
+          {
+            "filenamePattern": "*.opened-by-jsonglide-above-50-mb"
+          }
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "JSONGlide",
+      "properties": {
+        "jsonglide.followSelection": {
+          "type": "boolean",
+          "default": true,
+          "description": "The map and the text follow each other: a value selected on one side comes into view on the other."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "take-page": "node scripts/take-page.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/unit/*.test.js && node test/web/run.mjs",
+    "package": "node scripts/take-page.mjs --check && vsce package --no-dependencies --no-rewrite-relative-links --out build/ && node scripts/check-package.mjs build/jsonglide-$npm_package_version.vsix",
+    "vscode:prepublish": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@vscode/test-web": "0.0.81",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "playwright": "1.63.0"
+  },
+  "overrides": {
+    "playwright": "1.63.0",
+    "@playwright/browser-chromium": "1.63.0"
+  }
+}

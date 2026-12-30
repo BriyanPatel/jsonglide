@@ -1,0 +1,190 @@
+/// The map as an SVG document: real text, one unit per map unit. Colours come from the style sheet
+/// the host passes in, so a file matches the theme it was made in.
+namespace atlas
+
+pub const SVG_CARDS: u64 = 20_000
+
+priv fn put_num(mut out: std.bytes.Bytes, x: f64) {
+    // One decimal is a tenth of a pixel at full size.
+    let t = (x * 10.0).round_ties_even().to_i64()
+    if t < 0 { out.push_byte('-') }
+    let u = t.abs().to_u64()
+    out.push_u64(u / 10)
+    if u % 10 != 0 {
+        out.push_byte('.')
+        out.push_u64(u % 10)
+    }
+}
+
+priv fn put_escaped(mut out: std.bytes.Bytes, text: [u8]) {
+    for c in text {
+        if c == '<' {
+            out.push_str("&lt;")
+        } else if c == '>' {
+            out.push_str("&gt;")
+        } else if c == '&' {
+            out.push_str("&amp;")
+        } else {
+            out.push_byte(c)
+        }
+    }
+}
+
+priv fn label(st: State, mut out: std.bytes.Bytes, class: str, x: f64, y: f64, id: u32, role: u32) {
+    let text = std.bytes.Bytes.new()
+    st.letters(id, role, mut text)
+    out.push_str("<text class=\"")
+    out.push_str(class)
+    out.push_str("\" x=\"")
+    put_num(mut out, x)
+    out.push_str("\" y=\"")
+    put_num(mut out, y + 4.0)
+    out.push_str("\">")
+    put_escaped(mut out, text.view_of())
+    out.push_str("</text>")
+}
+
+priv fn attr(mut out: std.bytes.Bytes, name: str, x: f64) {
+    out.push_byte(' ')
+    out.push_str(name)
+    out.push_str("=\"")
+    put_num(mut out, x)
+    out.push_byte('"')
+}
+
+const VALUE_CLASS: [str; 5] = ["s", "n", "b", "u", "q"]
+
+/// Answers false when the map has more cards than an SVG viewer can be expected to open.
+pub fn State.svg(st: State, style: [u8], mut out: std.bytes.Bytes) -> bool {
+    if !st.ready || st.c.shown > SVG_CARDS { return false }
+    let m = 32.0
+    let w = st.c.sw[0] + m * 2.0
+    let h = st.c.sh[0] + m * 2.0
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\"")
+    attr(mut out, "width", w)
+    attr(mut out, "height", h)
+    out.push_str(" viewBox=\"-32 -32 ")
+    put_num(mut out, w)
+    out.push_byte(' ')
+    put_num(mut out, h)
+    out.push_str("\"><style>")
+    out.push_bytes(style)
+    out.push_str("</style><rect class=\"g\" x=\"-32\" y=\"-32\"")
+    attr(mut out, "width", w)
+    attr(mut out, "height", h)
+    out.push_str("/>\n")
+    let n = st.c.len()
+    for i in 1..n {
+        if st.c.has(i, HIDDEN | FOLDED) || !st.c.has_kids(i) || st.c.depth[i] >= 12 { continue }
+        out.push_str("<rect class=\"l\" rx=\"14\"")
+        attr(mut out, "x", st.c.x[i] - 8.0)
+        attr(mut out, "y", st.c.y[i] - 8.0)
+        attr(mut out, "width", st.c.sw[i] + 16.0)
+        attr(mut out, "height", st.c.sh[i] + 16.0)
+        out.push_str("/>")
+    }
+    out.push_str("\n<path class=\"r\" d=\"")
+    for i in 1..n {
+        if st.c.has(i, HIDDEN) { continue }
+        svg_rail(st, i, mut out)
+    }
+    out.push_str("\"/>\n")
+    for i in 0..n {
+        if !st.c.has(i, HIDDEN) { svg_card(st, i, mut out) }
+    }
+    out.push_str("</svg>\n")
+    true
+}
+
+priv fn pair(mut out: std.bytes.Bytes, cmd: u8, x: f64, y: f64) {
+    out.push_byte(cmd)
+    put_num(mut out, x)
+    out.push_byte(' ')
+    put_num(mut out, y)
+}
+
+priv fn svg_rail(st: State, i: u64, mut out: std.bytes.Bytes) {
+    let q = st.c.up[i].to_u64()
+    let x = st.c.x[i]
+    let y = st.c.y[i] + PORT_Y
+    let py = st.c.y[q] + PORT_Y
+    let rx = x - RAIL
+    if st.c.has(i, HEAD_OF_COLUMN) {
+        let from = if st.c.left[i] == NONE { st.c.x[q] + st.c.w[q] } else { st.c.x[st.c.left[i].to_u64()] - RAIL - BEND }
+        pair(mut out, 'M', from, py)
+        if y - py < 1.0 {
+            pair(mut out, 'L', x, py)
+            return
+        }
+        let r = std.f64.min(BEND, (y - py) * 0.5)
+        pair(mut out, 'L', rx - r, py)
+        pair(mut out, 'Q', rx, py)
+        pair(mut out, ' ', rx, py + r)
+        pair(mut out, 'L', rx, y - r)
+        pair(mut out, 'Q', rx, y)
+        pair(mut out, ' ', rx + r, y)
+    } else {
+        let sy = st.c.y[st.c.prev[i].to_u64()] + PORT_Y
+        if sy - py < 1.0 {
+            pair(mut out, 'M', rx - BEND, sy)
+            pair(mut out, 'Q', rx, sy)
+            pair(mut out, ' ', rx, sy + BEND)
+        } else {
+            pair(mut out, 'M', rx, sy - BEND)
+        }
+        pair(mut out, 'L', rx, y - BEND)
+        pair(mut out, 'Q', rx, y)
+        pair(mut out, ' ', rx + BEND, y)
+    }
+    pair(mut out, 'L', x, y)
+}
+
+priv fn svg_card(st: State, i: u64, mut out: std.bytes.Bytes) {
+    let x = st.c.x[i]
+    let y = st.c.y[i]
+    out.push_str("<g><rect class=\"c\" rx=\"7\"")
+    attr(mut out, "x", x)
+    attr(mut out, "y", y)
+    attr(mut out, "width", st.c.w[i])
+    attr(mut out, "height", st.c.h[i])
+    out.push_str("/>")
+    let root = st.c.val[i].to_u64()
+    let left = x + PAD
+    let (id, role) = st.title_of(i)
+    label(st, mut out, "t", left, y + PORT_Y, id, role)
+    if st.c.hint[i] != NONE {
+        label(st, mut out, "q", left + (st.c.number_cells(st.v, i) + 1).to_f64() * CELL, y + PORT_Y, st.c.hint[i], T_HINT)
+    }
+    let cells = 2 + digits(st.c.members[i].to_u64())
+    let end = x + st.c.w[i] - PAD - if st.c.has_kids(i) { KNOB * 0.45 } else { 0.0 }
+    label(st, mut out, "q", end - cells.to_f64() * CELL, y + PORT_Y, i.to_u32(), T_COUNT)
+    let rows = st.c.open_rows(i)
+    if rows > 0 {
+        pair_line(mut out, x, y + HEAD, st.c.w[i])
+        let object = st.v.type_of(root) == OBJECT
+        let keys = st.c.key_cells[i].to_u64()
+        let value_x = left + if keys > 0 { keys.to_f64() * CELL + COLUMN } else { 0.0 }
+        let k = st.c.row_value(st.v, i, 0)
+        let stop = st.v.skip[root].to_u64()
+        for r in 0..rows {
+            let mid = y + HEAD + 3.0 + (r.to_f64() + 0.5) * ROW
+            if object {
+                label(st, mut out, "k", left, mid, k.to_u32(), T_KEY)
+            } else if keys > 0 {
+                label(st, mut out, "q", left, mid, st.c.number(root, if st.c.rows[i] == st.c.members[i] && st.v.place.is_empty() { r } else { st.v.ordinal(k) }).to_u32(), T_INDEX)
+            }
+            label(st, mut out, VALUE_CLASS[ink_of(st.v.type_of(k)).to_u64()], value_x, mid, k.to_u32(), T_VALUE)
+            k = st.c.next_row(st.v, object, k, stop)
+        }
+        if st.c.has_more(i) { label(st, mut out, "q", left, y + HEAD + 3.0 + (rows.to_f64() + 0.5) * ROW, i.to_u32(), T_MORE) }
+    }
+    out.push_str("</g>\n")
+}
+
+priv fn pair_line(mut out: std.bytes.Bytes, x: f64, y: f64, w: f64) {
+    out.push_str("<path class=\"h\" d=\"")
+    pair(mut out, 'M', x, y)
+    out.push_byte('h')
+    put_num(mut out, w)
+    out.push_str("\"/>")
+}

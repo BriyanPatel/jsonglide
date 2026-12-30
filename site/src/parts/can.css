@@ -1,0 +1,104 @@
+/* Four scenes, each made in its own way: files that tip away before one card, a slab with the map on one side and the
+   table on the other, a result that comes out from behind its filter, and two details.
+   The scroll itself moves them, on named timelines, without a script. Without such timelines, and with reduced motion,
+   each scene stands still in a finished state: the files as a stack, the two sides of the slab as two slabs. */
+@property --turn-file { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --turn { syntax: "<number>"; inherits: true; initial-value: 0; }
+.can { --from: var(--mid); --to: var(--top); --u: min(1vw, 1.6vh, 17px); padding-top: 0; overflow-x: clip; }
+.can h3 { font-size: clamp(22px, 1.9vw, 32px); line-height: 1.14; font-weight: 520; letter-spacing: -.028em; text-wrap: balance; } .can h3 + p { margin-top: 12px; max-width: 400px; }
+.can .lit-face img { width: 100%; }
+.scene { position: relative; z-index: 1; view-timeline: --scene block; } .pin { position: relative; } .scene .wide { position: relative; height: 100%; }
+.via { position: absolute; left: 76%; top: 0; width: 2px; height: 1px; } .via.end { top: auto; bottom: 0; } .both .via { left: 50%; }
+
+/* ---- one record in four formats, and its card */
+.forms-pin { height: max(100svh, 640px); } .forms-pin .wide { display: grid; grid-template-columns: minmax(300px, 27%) 1fr; align-items: center; gap: 4vw; padding-top: var(--bar); }
+.forms-text h3 { margin-top: calc(5.4 * var(--u)); }
+.forms-view { position: relative; height: calc(44 * var(--u)); perspective: 1800px; }
+.files { position: absolute; left: 0; top: calc(16 * var(--u)); width: calc(36 * var(--u)); height: calc(20 * var(--u)); transform-style: preserve-3d; transform: rotateX(7deg) rotateY(13deg) rotateZ(-1deg); }
+.file { --i: 0; --t: 13px; --lean: -.35; --r: 13px; --far: .7; --back: max(0, var(--i) - var(--turn-file)); --tip: clamp(0, var(--turn-file) - var(--i), 1);
+  position: absolute; inset: 0; padding: calc(1.2 * var(--u)) calc(1.8 * var(--u)); overflow: hidden; transform-origin: 50% 100%; opacity: calc(1 - 1.5 * var(--tip));
+  background: var(--sheen), var(--face); transform: translate3d(calc(var(--back) * 1.5 * var(--u)), calc(var(--back) * -4.6 * var(--u) + var(--tip) * 7 * var(--u)), calc(var(--back) * -90px)) rotateX(calc(var(--tip) * -84deg)); }
+/* Safari paints these by their order in the page, so the order is said here as well. Long lines fade out at the edge. */
+.file { z-index: calc(4 - var(--i)); } .file:nth-child(2)::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 16%; background: linear-gradient(90deg, transparent, var(--face)); }
+.file:nth-child(2) { --i: 1; } .file:nth-child(3) { --i: 2; } .file:nth-child(4) { --i: 3; }
+.file b { display: block; font: 550 calc(1.12 * var(--u))/1.6 var(--mono); letter-spacing: -.02em; } .file pre { margin-top: calc(1.1 * var(--u)); font-size: calc(1.3 * var(--u)); line-height: 1.9; color: var(--ink-2); }
+.file mark { display: inline-block; min-width: 100%; margin-inline: -8px; padding-inline: 8px; border-radius: 6px; color: var(--ink); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.wire { position: absolute; left: calc(33 * var(--u)); right: calc(20 * var(--u)); top: calc(26.4 * var(--u)); height: 2.25px; background: var(--accent); }
+.forms-card { position: absolute; right: 0; top: calc(11 * var(--u)); width: calc(23 * var(--u)); --rx: 9deg; --ry: -15deg; --rz: 3deg; --lean: .4; --t: 20px; --r: 15px; --far: 1.5; }
+
+/* Without the four formats only the heading is left, and nothing has to hold. */
+.scene.forms:not(:has(.forms-view)), .forms:not(:has(.forms-view)) .forms-pin { height: auto; animation: none; } .forms:not(:has(.forms-view)) .forms-pin { position: relative; padding-top: 6vw; }
+
+/* ---- the same document, turned over */
+.both { margin-top: 12vh; padding-bottom: 14vh; }
+.both-pin .wide { display: grid; grid-template-columns: 1fr 1fr; column-gap: 9vw; align-content: start; padding-top: calc(var(--bar) + 5vh); }
+.both-text { position: relative; padding-top: 20px; } .both-text h3 + p { max-width: 440px; } .table-text { justify-self: start; }
+.both-text::before { content: ""; position: absolute; left: 0; top: 0; width: 44px; height: 2.25px; border-radius: 2px; background: var(--accent); transform-origin: 0 0; scale: calc(1 - var(--turn)) 1; } .table-text::before { scale: var(--turn) 1; }
+.turner { grid-column: 1 / -1; position: relative; width: 100%; max-width: calc(88 * var(--u)); aspect-ratio: 1.72; margin: 5vh auto 0; perspective: 2300px; }
+.block { --deep: 26px; position: absolute; inset: 0; transform-style: preserve-3d; transform: translateZ(calc(-420px * sin(var(--turn) * 180deg))) rotateX(calc(9deg + var(--turn) * 180deg)) rotateY(calc(-6deg + var(--turn) * 12deg)) rotateZ(calc(1.2deg - var(--turn) * 2.4deg)); }
+.block > div { position: absolute; inset: 0; overflow: hidden; border-radius: 9px; background: var(--face); backface-visibility: hidden; transform: translateZ(calc(var(--deep) / 2)); }
+.block > .side-table { transform: rotateX(180deg) translateZ(calc(var(--deep) / 2)); }
+.block img { width: 136%; max-width: none; height: auto; }
+.block > div::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--sheen); box-shadow: inset 0 1.5px 0 var(--rim), inset 1.5px 0 0 color-mix(in srgb, var(--rim) 60%, transparent), inset 0 -2px 3px -1px var(--rim-low); }
+.block > div::before { content: ""; position: absolute; inset: 0; z-index: 1; background: var(--edge-3); opacity: calc(.55 * sin(var(--turn) * 180deg)); }
+.block > i { position: absolute; background: linear-gradient(90deg, var(--edge-1), var(--edge-2) 40%, var(--edge-3)); }
+.rim-top, .rim-foot { left: 5px; right: 5px; height: var(--deep); } .rim-left, .rim-right { top: 5px; bottom: 5px; width: var(--deep); }
+.rim-top { top: calc(var(--deep) / -2); transform: rotateX(90deg); } .rim-foot { bottom: calc(var(--deep) / -2); transform: rotateX(90deg); }
+.block > :is(.rim-top, .rim-foot) { background: linear-gradient(var(--edge-1), var(--edge-2) 45%, var(--edge-3)); }
+.rim-left { left: calc(var(--deep) / -2); transform: rotateY(90deg); } .rim-right { right: calc(var(--deep) / -2); transform: rotateY(90deg); }
+.turner-shade { position: absolute; inset: 9% 3% -7%; border-radius: 12% / 30%; background: rgb(var(--shade) / calc(.42 * var(--shade-k))); filter: blur(46px); transform: scaleY(max(.24, cos(var(--turn) * 180deg), -1 * cos(var(--turn) * 180deg))); }
+
+/* ---- jq: the filter in front, its result comes out from behind */
+.jq { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 24%); gap: 5vw; align-items: center; margin-top: clamp(90px, 11vw, 180px); }
+.jq-view { position: relative; height: calc(56 * var(--u)); view-timeline: --jq block; } .jq-text { padding-top: calc(12 * var(--u)); }
+.jq .jq-panel { z-index: 1; position: absolute; left: calc(1 * var(--u)); top: 0; width: calc(34 * var(--u)); --rx: 9deg; --ry: 15deg; --rz: -2deg; --lean: -.45; --t: 20px; --far: 1.6; }
+.jq .jq-map { position: absolute; left: calc(31 * var(--u)); top: calc(10 * var(--u)); width: calc(34 * var(--u)); --rx: 9deg; --ry: 15deg; --rz: -2deg; --lean: -.45; --t: 16px; --far: 1; }
+.jq-map .lit-face { aspect-ratio: .98; }
+
+/* ---- two details, one lower than the other */
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 7vw; align-items: start; margin-top: clamp(70px, 8vw, 130px); }
+.types-view { position: relative; margin-bottom: calc(5 * var(--u)); view-timeline: --near block; }
+.types-code { width: calc(33 * var(--u)); --rx: 7deg; --ry: 12deg; --rz: -1.4deg; --lean: -.35; --t: 18px; --far: 1.3; } .types-code .lit-face { aspect-ratio: .86; } .types-code.lit .lit-face img { margin-top: -31%; }
+.types .types-card { position: absolute; left: calc(25 * var(--u)); bottom: calc(-4 * var(--u)); width: calc(17 * var(--u)); --rx: 8deg; --ry: -14deg; --rz: 4deg; --lean: .4; --t: 15px; --far: 1.6; }
+.schema { margin-top: calc(24 * var(--u)); padding-left: 3vw; } .schema-view { position: relative; margin-top: calc(5 * var(--u)); view-timeline: --near block; }
+.schema-list { margin-left: calc(9 * var(--u)); width: calc(37 * var(--u)); --rx: 8deg; --ry: -13deg; --rz: 2deg; --lean: .4; --t: 18px; --far: 1.3; } .schema-list .lit-face { aspect-ratio: .95; } .schema-list.lit .lit-face img { margin-top: -30%; }
+.schema .schema-card { position: absolute; left: calc(-8.6 * var(--u)); top: calc(15 * var(--u)); width: calc(20 * var(--u)); --rx: 8deg; --ry: 12deg; --rz: -3deg; --lean: -.4; --t: 17px; --far: 1.8; }
+
+/* ---- what is missing, plain */
+.cannot { display: grid; grid-template-columns: minmax(240px, 24%) minmax(0, 620px); gap: 24px 6vw; margin-top: clamp(130px, 14vw, 230px); }
+.cannot li { padding-block: 13px; color: var(--ink-2); text-wrap: pretty; } .cannot li:first-child { padding-top: 5px; }
+
+
+@media (prefers-reduced-motion: no-preference) { @supports (animation-timeline: view()) {
+  .jq-map .lit-body { animation: out-of-panel linear both; animation-timeline: --jq; animation-range: entry 45% cover 50%; }
+  @keyframes out-of-panel { from { transform: translate(calc(-27 * var(--u)), calc(-8 * var(--u))) rotateX(9deg) rotateY(15deg) rotateZ(-2deg); } }
+  .near-lit .lit-body { animation: come-near linear both; animation-timeline: --near; animation-range: entry 30% cover 55%; }
+  @keyframes come-near { from { transform: translateY(calc(9 * var(--u))) rotateX(26deg) rotateY(calc(var(--ry) * 2.2)) rotateZ(calc(var(--rz) * 2)); } }
+  .both-pin { animation: turn-over linear both; animation-timeline: --scene; animation-range: contain 0% contain 100%; }
+  @keyframes turn-over { 0%, 22% { --turn: 0; animation-timing-function: cubic-bezier(.5, 0, .4, 1); } 74%, 100% { --turn: 1; } }
+} }
+/* The scenes that hold while the page goes on need a window that is large enough. */
+@media (prefers-reduced-motion: no-preference) and (min-width: 901px) and (min-height: 600px) { @supports (animation-timeline: view()) {
+  .forms { height: 250vh; } .both { height: 230vh; padding-bottom: 0; margin-bottom: 14vh; }
+  .pin { position: sticky; top: 0; height: 100vh; }
+  .forms-pin { animation: next-file linear both; animation-timeline: --scene; animation-range: contain 0% contain 100%; }
+  @keyframes next-file { 0%, 12% { --turn-file: 0; animation-timing-function: ease-in-out; } 30%, 40% { --turn-file: 1; animation-timing-function: ease-in-out; } 58%, 68% { --turn-file: 2; animation-timing-function: ease-in-out; } 86%, 100% { --turn-file: 3; } }
+} }
+@supports not (animation-timeline: view()) {
+  .turner { max-width: calc(76 * var(--u)); margin-top: 14vh; } .block > .side-table { backface-visibility: visible; transform: translate3d(9%, -11%, -190px); } .table-text::before { scale: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turner { max-width: calc(76 * var(--u)); margin-top: 14vh; } .block > .side-table { backface-visibility: visible; transform: translate3d(9%, -11%, -190px); } .table-text::before { scale: 1; }
+}
+
+@media (max-width: 900px) {
+  .can { --u: 2.3vw; padding-top: var(--air); } .can h3 { font-size: 25px; }
+  .forms-pin { height: auto; } .forms-pin .wide { display: block; padding-top: 0; } .forms-text h3 { margin-top: 44px; }
+  .forms-view { height: 118vw; margin-top: 30px; } .files { left: -1vw; top: 34vw; width: 82vw; height: 45vw; } .file { padding: 12px 16px; } .file b { font-size: 13.5px; } .file pre { margin-top: 8px; font-size: 13px; } .file:nth-child(n) { --back: calc(var(--i) * 1.25); }
+  .wire { left: 14vw; right: auto; top: 62vw; width: 30vw; height: 32vw; background: none; border: solid var(--accent); border-width: 0 0 2.25px 2.25px; border-radius: 0 0 0 22px; } .forms-card { width: 47vw; top: 66vw; right: 0; --t: 14px; }
+  .both { margin-top: 90px; padding: 0; } .both-pin .wide { display: flex; flex-direction: column; padding-top: 0; } .map-text { order: 0; } .turner { order: 1; width: 132vw; max-width: none; margin: 34px 0 54px -2vw; aspect-ratio: 1.3; perspective: 1500px; } .table-text { order: 2; } .block { --deep: 18px; } .block img { width: 175%; }
+  .jq { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 40px; } .jq-text { padding: 0; } .jq-view { height: 142vw; } .jq .jq-panel { left: -2vw; width: 70vw; --t: 14px; } .jq .jq-map { left: 26vw; top: 62vw; width: 68vw; --t: 13px; }
+  .pair { display: block; margin-top: 110px; } .types-code { width: 76vw; } .types .types-card { left: 48vw; width: 41vw; bottom: -9vw; --t: 11px; } .types-view { margin-bottom: 70px; }
+  .schema { margin-top: 110px; padding: 0; } .schema-view { margin-top: 40px; } .schema-list { margin-left: 14vw; width: 84vw; } .schema .schema-card { left: -1vw; top: 42vw; width: 45vw; --t: 12px; }
+  .cannot { display: block; margin-top: 120px; } .cannot ul { margin-top: 16px; }
+}

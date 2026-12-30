@@ -1,0 +1,69 @@
+namespace atlas
+
+priv fn decoded(s: str) -> (str, bool) {
+    let d: [u8] = s
+    let out = std.bytes.Bytes.new()
+    let ok = decode_string(d, 1, d.len() - 1, mut out)
+    (out.to_str() ?? "not utf8", ok)
+}
+
+priv fn encoded(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    encode_string(s, mut out)
+    out.to_str() ?? "not utf8"
+}
+
+priv fn display(s: str, cap: u64) -> str {
+    let d: [u8] = s
+    let out = std.bytes.Bytes.new()
+    put_shown(d, 0, d.len(), true, cap, mut out)
+    out.to_str() ?? "not utf8"
+}
+
+priv fn path(s: str, i: u64) -> str {
+    let d: [u8] = s
+    let p = Parser.new()
+    let v = Values.new()
+    p.begin(d)
+    while !p.step(d, mut v, 1000) {}
+    assert p.fault == .None
+    let out = std.bytes.Bytes.new()
+    put_path(d, v, i, mut out)
+    out.to_str() ?? "not utf8"
+}
+
+test "decoding strings" {
+    assert decoded(r#""a\n\t\"\\\/b""#) == ("a\n\t\"\\/b", true)
+    assert decoded(r#""\u00e9\u20ac\ud83d\ude00""#) == ("\u{e9}\u{20ac}\u{1F600}", true)
+    assert decoded(r#""x\ud83dy""#) == ("x\u{FFFD}y", false)
+    assert decoded(r#""\ud83d\u0041""#) == ("\u{FFFD}A", false)
+}
+
+test "encoding escapes only what it must and comes back the same" {
+    assert encoded("a\"b\\c/\u{e9}\n") == "\"a\\\"b\\\\c/\u{e9}\\n\""
+    let nasty = "\0\u{1}\u{1f}\u{7f}\r\t"
+    assert decoded(encoded(nasty)) == (nasty, true)
+}
+
+test "display cuts by cells and shows control characters" {
+    assert display("hello", 5) == "hello"
+    assert display("hello!", 5) == "hell\u{2026}"
+    assert display(r"a\nb", 9) == "a\u{21b5}b"
+    assert display("\u{65e5}\u{672c}\u{8a9e}", 5) == "\u{65e5}\u{672c}\u{2026}"
+    assert display("\u{65e5}\u{672c}\u{8a9e}", 6) == "\u{65e5}\u{672c}\u{8a9e}"
+    assert display("a\u{202e}b", 9) == "a\u{FFFD}b"
+    assert display("a\u{FFFE}b\u{FFFF}", 9) == "a\u{FFFD}b\u{FFFD}"
+}
+
+test "paths" {
+    let s = r#"{"store":{"book":[10,{"odd key":1,"it's":2,"":3,"a\"b":4,"0x":5,"t\n":6}]}}"#
+    assert path(s, 0) == "$"
+    assert path(s, 2) == "$.store.book"
+    assert path(s, 3) == "$.store.book[0]"
+    assert path(s, 5) == "$.store.book[1]['odd key']"
+    assert path(s, 6) == "$.store.book[1]['it\\'s']"
+    assert path(s, 7) == "$.store.book[1]['']"
+    assert path(s, 8) == "$.store.book[1]['a\"b']"
+    assert path(s, 9) == "$.store.book[1]['0x']"
+    assert path(s, 10) == "$.store.book[1]['t\\n']"
+}

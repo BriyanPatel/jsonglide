@@ -1,0 +1,15 @@
+/* The footer is a small map: the page is the root, and the line forks to three cards. */
+.foot { --between: clamp(20px, 2.6vw, 44px); background: var(--low); padding-block: 24px 84px; overflow-x: clip; }
+.foot .wide { display: grid; grid-template-columns: minmax(180px, 1fr) repeat(3, minmax(0, max-content)); gap: 0 var(--between); }
+.root { position: relative; } .root .mark { width: max-content; } .root p { margin-top: 14px; font-size: 15px; color: var(--ink-2); }
+.twig { --t: 13px; --r: 11px; --rx: 12deg; --far: .8; margin-top: 62px; font: 400 14px/1.5 var(--mono); }
+.twig dl { padding: 12px 20px 16px; } .twig dl > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); padding: 4px 0; } .twig .twig-name { display: block; padding: 0 20px 10px; margin: 0 -20px 7px; border-bottom: 1px solid var(--thin); font-weight: 600; }
+.twig dt, .twig dd { color: var(--ink-2); overflow-wrap: anywhere; } .twig a, .twig button { color: var(--ink); } .twig button { text-decoration: underline; text-underline-offset: .18em; text-decoration-thickness: 1px; }
+@media (min-width: 1181px) {
+  .root::after, .twig::before, .twig::after { content: ""; position: absolute; border: 0 solid var(--road); border-top-width: 2.25px; }
+  .root::after { left: 176px; right: 0; top: 10px; }
+  .twig::before { left: calc(-1 * var(--between)); width: calc(var(--between) + 46px); top: -52px; height: 60px; border-right-width: 2.25px; border-top-right-radius: 22px; }
+  .twig:not(:last-child)::after { left: 22px; right: 0; top: -52px; }
+}
+@media (max-width: 1180px) { .foot .wide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 28px; } .twig { margin-top: 0; } }
+@media (max-width: 640px) { .foot .wide { grid-template-columns: minmax(0, 1fr); gap: 34px; } .twig { --rx: 7deg; } }

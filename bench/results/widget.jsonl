@@ -1,0 +1,15 @@
+{"file":"cars","nodes":407,"run":0,"full":919.2629999965429,"problems":[]}
+{"file":"shop-1000","nodes":1000,"run":0,"full":4527.54699999094,"problems":[]}
+{"file":"shop-1500","nodes":1500,"run":0,"full":8681.221000000834,"problems":[]}
+{"file":"cars","nodes":407,"run":1,"full":924.0600000023842,"problems":[]}
+{"file":"shop-1000","nodes":1000,"run":1,"full":4558.525999993086,"problems":[]}
+{"file":"shop-1500","nodes":1500,"run":1,"full":8770.162000000477,"problems":[]}
+{"file":"cars","nodes":407,"run":2,"full":1088.484999999404,"problems":[]}
+{"file":"shop-1000","nodes":1000,"run":2,"full":4572.009999990463,"problems":[]}
+{"file":"shop-1500","nodes":1500,"run":2,"full":8764.605999991298,"problems":[]}
+{"file":"cars","nodes":407,"run":3,"full":908.3620000034571,"problems":[]}
+{"file":"shop-1000","nodes":1000,"run":3,"full":4567.031000003219,"problems":[]}
+{"file":"shop-1500","nodes":1500,"run":3,"full":8714.765000000596,"problems":[]}
+{"file":"cars","nodes":407,"run":4,"full":925.694000005722,"problems":[]}
+{"file":"shop-1000","nodes":1000,"run":4,"full":4543.16400000453,"problems":[]}
+{"file":"shop-1500","nodes":1500,"run":4,"full":8603.755999997258,"problems":[]}

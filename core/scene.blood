@@ -1,0 +1,664 @@
+/// Turns the map into a flat list of boxes, arcs and text runs in device pixels. The host uploads
+/// the boxes to the GPU as they are, and asks for the letters of a run only when it is new.
+///
+/// A box is eight `f32`: x, y, width, height, corner radius, shape * 64 + style, opacity, border.
+/// A text run is eight `f32`: x, middle y, pixels per map unit, room in cells, id bits, role,
+/// opacity, ink.
+namespace atlas
+
+pub const STRIDE: u64 = 8
+
+pub const LAND: u32 = 0
+pub const RAILS: u32 = 1
+pub const ROUTE: u32 = 2
+pub const CARD: u32 = 3
+pub const CARD_FAR: u32 = 4
+pub const RULE: u32 = 5
+pub const ROW_HOVER: u32 = 6
+pub const ROW_SEL: u32 = 7
+pub const ROW_HIT: u32 = 8
+pub const ROW_NOW: u32 = 9
+pub const BAR_TITLE: u32 = 10
+pub const BAR_KEY: u32 = 11
+/// The bar styles of values follow in the order of the inks below.
+pub const BAR_VALUE: u32 = 12
+pub const KNOB_BODY: u32 = 17
+pub const KNOB_HOVER: u32 = 18
+pub const KNOB_MARK: u32 = 19
+pub const RING: u32 = 20
+pub const PIN: u32 = 21
+pub const PIN_NOW: u32 = 22
+pub const DUP_MARK: u32 = 23
+pub const SHEET: u32 = 24
+pub const DUST: u32 = 26
+pub const HOVER_RING: u32 = 27
+
+/// Shapes: a box, then a quarter ring for each corner it can turn.
+pub const ARC_NE: u32 = 1
+pub const ARC_SW: u32 = 2
+
+pub const T_KEY: u32 = 0
+pub const T_VALUE: u32 = 1
+pub const T_TITLE: u32 = 2
+pub const T_HINT: u32 = 3
+pub const T_COUNT: u32 = 4
+pub const T_MORE: u32 = 5
+pub const T_INDEX: u32 = 6
+/// From here on the names of regions, up to `T_LINE`.
+pub const T_PLACE: u32 = 7
+/// A line of the file by its number, and a group of lines by its card.
+pub const T_LINE: u32 = 12
+pub const T_GROUP: u32 = 13
+
+/// Inks: string, number, true or false, null, container, key, title, quiet, accent.
+pub const INK_KEY: u32 = 5
+pub const INK_TITLE: u32 = 6
+pub const INK_QUIET: u32 = 7
+pub const INK_ACCENT: u32 = 8
+
+pub const PIN_CAP: u64 = 6000
+pub const PLACE_CAP: u64 = 48
+
+@inline
+fn ink_of(t: u8) -> u32 {
+    if t == STRING { 0 } else if t == NUMBER { 1 } else if t == TRUE || t == FALSE { 2 } else if t == NULL { 3 } else { 4 }
+}
+
+/// Where the lists end so far, and how map units become device pixels.
+@derive(Copy)
+pub struct Pen {
+    pub boxes: u64
+    pub runs: u64
+    pub s: f64
+    pub ox: f64
+    pub oy: f64
+}
+
+@inline
+pub fn Pen.x(p: Pen, x: f64) -> f64 { x * p.s + p.ox }
+
+@inline
+pub fn Pen.y(p: Pen, y: f64) -> f64 { y * p.s + p.oy }
+
+@inline
+pub fn put(mut out: [f32], mut p: Pen, x: f64, y: f64, w: f64, h: f64, r: f64, style: u32, a: f64, edge: f64) {
+    let at = p.boxes * STRIDE
+    if at + STRIDE > out.len() || a <= 0.004 { return }
+    out[at] = x.to_f32()
+    out[at + 1] = y.to_f32()
+    out[at + 2] = w.to_f32()
+    out[at + 3] = h.to_f32()
+    out[at + 4] = r.to_f32()
+    out[at + 5] = style.to_f32()
+    out[at + 6] = a.to_f32()
+    out[at + 7] = edge.to_f32()
+    p.boxes += 1
+}
+
+@inline
+priv fn write(mut out: [f32], mut p: Pen, x: f64, y: f64, scale: f64, cells: u64, id: u32, role: u32, a: f64, ink: u32) {
+    let at = p.runs * STRIDE
+    if at + STRIDE > out.len() || a <= 0.01 { return }
+    out[at] = x.to_f32()
+    out[at + 1] = y.to_f32()
+    out[at + 2] = scale.to_f32()
+    out[at + 3] = cells.to_f32()
+    out[at + 4] = std.f32.from_bits(id)
+    out[at + 5] = role.to_f32()
+    out[at + 6] = a.to_f32()
+    out[at + 7] = ink.to_f32()
+    p.runs += 1
+}
+
+@inline
+pub fn ramp(a: f64, b: f64, x: f64) -> f64 {
+    let t = std.f64.clamp((x - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A straight line of the given width in device pixels, never thinner than one pixel: below that
+/// it gets lighter instead.
+priv fn line(mut out: [f32], mut p: Pen, x0: f64, y0: f64, x1: f64, y1: f64, width: f64, style: u32, a: f64) {
+    let w = std.f64.max(width, 1.0)
+    let k = a * std.f64.min(1.0, std.f64.max(width, 0.45))
+    let ax = p.x(std.f64.min(x0, x1))
+    let ay = p.y(std.f64.min(y0, y1))
+    let bx = p.x(std.f64.max(x0, x1))
+    let by = p.y(std.f64.max(y0, y1))
+    if y0 == y1 { put(mut out, mut p, ax, ay - w * 0.5, bx - ax, w, 0.0, style, k, 0.0) } else { put(mut out, mut p, ax - w * 0.5, ay, w, by - ay, 0.0, style, k, 0.0) }
+}
+
+/// A quarter turn. `ARC_NE` goes from flat to down, `ARC_SW` from down to flat.
+priv fn turn(mut out: [f32], mut p: Pen, x: f64, y: f64, r: f64, width: f64, shape: u32, style: u32, a: f64) {
+    let w = std.f64.max(width, 1.0)
+    let k = a * std.f64.min(1.0, std.f64.max(width, 0.45))
+    let size = r * p.s + w * 0.5
+    let px = p.x(x)
+    let py = p.y(y)
+    if shape == ARC_NE {
+        put(mut out, mut p, px, py - w * 0.5, size, size, r * p.s, shape * 64 + style, k, w)
+    } else {
+        put(mut out, mut p, px - w * 0.5, py, size, size, r * p.s, shape * 64 + style, k, w)
+    }
+}
+
+pub const BEND: f64 = 10.0
+
+/// The line a card hangs on. Each card draws only its own stretch: from its neighbour above (or
+/// from the parent, or from the column before) to itself. `whole` draws all the way to the parent.
+priv fn rail(st: State, i: u64, whole: bool, mut out: [f32], mut p: Pen, width: f64, style: u32, a: f64) {
+    let up = st.c.up[i]
+    if up == NONE { return }
+    let q = up.to_u64()
+    let x = st.m.x(st.c, i)
+    let y = st.m.y(st.c, i) + PORT_Y
+    let px = st.m.x(st.c, q) + st.c.w[q]
+    let py = st.m.y(st.c, q) + PORT_Y
+    let rx = x - RAIL
+    let head = st.c.has(i, HEAD_OF_COLUMN)
+    if whole || head {
+        let from = if whole || st.c.left[i] == NONE { px } else { st.m.x(st.c, st.c.left[i].to_u64()) - RAIL - BEND }
+        if y - py < 1.0 {
+            line(mut out, mut p, from, py, x, py, width, style, a)
+            return
+        }
+        let r = std.f64.min(BEND, (y - py) * 0.5)
+        line(mut out, mut p, from, py, rx - r, py, width, style, a)
+        turn(mut out, mut p, rx - r, py, r, width, ARC_NE, style, a)
+        if y - r > py + r { line(mut out, mut p, rx, py + r, rx, y - r, width, style, a) }
+        turn(mut out, mut p, rx, y - r, r, width, ARC_SW, style, a)
+        line(mut out, mut p, rx + r, y, x, y, width, style, a)
+        return
+    }
+    let s = st.c.prev[i].to_u64()
+    let sy = st.m.y(st.c, s) + PORT_Y
+    let r = std.f64.max(0.0, std.f64.min(BEND, (y - sy) * 0.5))
+    let top = sy - BEND
+    if sy - py < 1.0 {
+        // The first card sits level with its parent, so this one leaves that straight line.
+        turn(mut out, mut p, rx - r, sy, r, width, ARC_NE, style, a)
+        top = sy + r
+    }
+    if y - r > top { line(mut out, mut p, rx, top, rx, y - r, width, style, a) }
+    turn(mut out, mut p, rx, y - r, r, width, ARC_SW, style, a)
+    line(mut out, mut p, rx + r, y, x, y, width, style, a)
+}
+
+/// Tints the ground under every subtree. Tints add up, so depth reads like depth on a sea chart.
+priv fn lands(st: State, view: Rect, mut out: [f32], mut p: Pen) {
+    let n = st.c.len()
+    let floor = 9.0 / p.s
+    let i: u64 = 0
+    while i < n {
+        if st.c.has(i, FOLDED) || !st.c.has_kids(i) {
+            i = st.c.skip[i].to_u64()
+            continue
+        }
+        let x = st.m.x(st.c, i)
+        let y = st.m.y(st.c, i)
+        let (w, h) = st.m.span(st.c, i)
+        if w < floor && h < floor {
+            i = st.c.skip[i].to_u64()
+            continue
+        }
+        let box = Rect { x0: x - 8.0, y0: y - 8.0, x1: x + w + 8.0, y1: y + h + 8.0 }
+        if box.meets(view) {
+            if i > 0 && st.c.depth[i] < 12 {
+                let a = st.m.alpha(st.c, i) * ramp(9.0, 40.0, std.f64.max(w, h) * p.s)
+                put(mut out, mut p, p.x(box.x0), p.y(box.y0), (w + 16.0) * p.s, (h + 16.0) * p.s, std.f64.min(14.0 * p.s, 16.0), LAND, a, 0.0)
+            }
+        } else if !st.m.on {
+            i = st.c.skip[i].to_u64()
+            continue
+        }
+        i += 1
+    }
+}
+
+/// The most cards and card groups in one frame. More would be finer than the screen can show.
+const CARDS_CAP: u64 = 120000
+
+/// Lists the cards to draw. While cards move the index does not know where they are, so all are
+/// looked at. When more than `room` could show, the finest detail is made coarser: a part of the map
+/// must never go missing. The next frame starts from the detail this one settled on.
+priv fn State.look(mut st: State, view: Rect, grain: f64, room: u64) {
+    st.seen.clear()
+    st.dust.clear()
+    if !st.m.on {
+        // The coarser level that is known to fit, while a finer one is tried.
+        let fits: f64 = 0.0
+        loop {
+            st.seen.clear()
+            st.dust.clear()
+            st.ix.query(st.c, view, grain * st.coarse, mut st.seen, mut st.dust)
+            let n = st.seen.len() + st.dust.len()
+            if n > room && n > 1 {
+                if fits > 0.0 {
+                    st.coarse = fits
+                    st.seen.clear()
+                    st.dust.clear()
+                    st.ix.query(st.c, view, grain * st.coarse, mut st.seen, mut st.dust)
+                    break
+                }
+                st.coarse *= 1.5
+            } else if n < room / 3 && st.coarse > 1.0 {
+                fits = st.coarse
+                st.coarse = std.f64.max(st.coarse / 1.25, 1.0)
+            } else {
+                break
+            }
+        }
+        return
+    }
+    for i in 0..st.c.len() {
+        if st.m.alpha(st.c, i) < 0.01 { continue }
+        let x = st.m.x(st.c, i)
+        let y = st.m.y(st.c, i)
+        let r = Rect { x0: x, y0: y, x1: x + st.c.w[i], y1: y + st.c.h[i] }
+        if st.c.up[i] != NONE {
+            let q = st.c.up[i].to_u64()
+            let head = st.c.has(i, HEAD_OF_COLUMN)
+            let from = if head && st.c.left[i] != NONE { st.c.left[i].to_u64() } else { q }
+            let top = if head { q } else { st.c.prev[i].to_u64() }
+            r = r.join(Rect { x0: std.f64.min(x - RAIL - BEND, st.m.x(st.c, from) - RAIL - BEND), y0: st.m.y(st.c, top), x1: x, y1: y })
+        }
+        if r.meets(view) { st.seen.push(i.to_u32()) }
+    }
+}
+
+/// Draws the frame at `now`. Answers the pen, whose counts say how much was written.
+pub fn State.draw(mut st: State, now: f64, mut out: [f32], mut text: [f32]) -> Pen {
+    st.m.tick(now)
+    let z = st.cam.z
+    let s = z * st.cam.dpr
+    let p = Pen { boxes: 0, runs: 0, s, ox: st.cam.vw * st.cam.dpr * 0.5 - st.cam.x * s, oy: st.cam.vh * st.cam.dpr * 0.5 - st.cam.y * s }
+    if !st.ready { return p }
+    // On whole pixels lines and letters stay crisp. A zoom in motion needs the fractions.
+    if st.cam.drive == .Rest || st.cam.drive == .Glide {
+        p.ox = p.ox.round()
+        p.oy = p.oy.round()
+    }
+    let view = st.cam.view()
+    let space = out.len() / STRIDE
+    st.look(view, 1.6 / s, std.num.min(CARDS_CAP, space / 2))
+    lands(st, view, mut out, mut p)
+
+    // The map can rest at any zoom, so names, bars and letters take turns instead of lying on each other.
+    let near = ramp(0.40, 0.42, z)
+    let bars = ramp(0.085, 0.15, z) * (1.0 - near)
+    let names = 1.0 - ramp(0.30, 0.38, z)
+    let far = 1.0 - ramp(0.085, 0.15, z)
+    // A line takes up to four boxes. Lines fade out before they could push cards out of the frame.
+    let lines = st.seen.len().to_f64() * 4.0 / (space - std.num.min(space, st.seen.len() + st.dust.len())).to_f64()
+    let rails = ramp(0.012, 0.05, z) * (1.0 - ramp(0.5, 0.9, lines))
+    let seen: Vec<u32> = std.mem.replace(mut st.seen, [])
+    let dust: Vec<u32> = std.mem.replace(mut st.dust, [])
+    if rails > 0.0 {
+        for i in seen { rail(st, i.to_u64(), false, mut out, mut p, 1.25 * s, RAILS, rails * st.m.alpha(st.c, i.to_u64())) }
+    }
+    let (sel_card, sel_row) = if st.sel == NONE { (std.u64.MAX, NONE) } else { st.c.place_of(st.v, st.sel.to_u64()) }
+    if st.sel != NONE {
+        let k = sel_card
+        while st.c.up[k] != NONE {
+            let q = st.c.up[k].to_u64()
+            let stretch = Rect { x0: st.c.x[q], y0: st.c.y[q], x1: st.c.x[k], y1: st.c.y[k] + HEAD }
+            if st.m.on || stretch.meets(view) { rail(st, k, true, mut out, mut p, std.f64.max(2.0 * s, 1.5 * st.cam.dpr), ROUTE, st.m.alpha(st.c, k)) }
+            k = q
+        }
+    }
+    for d in dust {
+        let b = st.ix.boxes[d.to_u64()]
+        let w = std.f64.max((b.x1 - b.x0) * s, 1.0)
+        let h = std.f64.max((b.y1 - b.y0) * s, 1.0)
+        put(mut out, mut p, p.x(b.x0), p.y(b.y0), w, h, 0.0, DUST, 1.0, 0.0)
+    }
+    for k in seen {
+        let i = k.to_u64()
+        let x = st.m.x(st.c, i)
+        let y = st.m.y(st.c, i)
+        let a = st.m.alpha(st.c, i)
+        if x > view.x1 + 12.0 || x + st.c.w[i] + 12.0 < view.x0 || y > view.y1 || y + st.c.h[i] + 10.0 < view.y0 { continue }
+        let sx = p.x(x)
+        let sy = p.y(y)
+        let sw = st.c.w[i] * s
+        let sh = st.c.h[i] * s
+        if far > 0.0 {
+            put(mut out, mut p, sx, sy, std.f64.max(sw, 1.0), std.f64.max(sh, 1.0), std.f64.min(3.0, 6.0 * s), CARD_FAR, a * far, 0.0)
+            if far >= 1.0 { continue }
+        }
+        let solid = a * (1.0 - far)
+        let folded = st.c.has(i, FOLDED)
+        let radius = 7.0 * s
+        if folded && z > 0.12 {
+            put(mut out, mut p, sx + 8.0 * s, sy + 8.0 * s, sw - 4.0 * s, sh, radius, SHEET, solid * 0.6, st.cam.dpr)
+            put(mut out, mut p, sx + 4.0 * s, sy + 4.0 * s, sw - 2.0 * s, sh, radius, SHEET, solid, st.cam.dpr)
+        }
+        put(mut out, mut p, sx, sy, sw, sh, radius, CARD, solid, st.cam.dpr)
+        let rows = st.c.open_rows(i)
+        if rows > 0 { put(mut out, mut p, sx + st.cam.dpr, sy + HEAD * s - st.cam.dpr * 0.5, sw - st.cam.dpr * 2.0, st.cam.dpr, 0.0, RULE, solid * ramp(0.15, 0.3, z), 0.0) }
+        card_body(st, i, x, y, view, near * a, bars * a, solid, if sel_card == i { sel_row } else { NONE }, mut out, mut text, mut p)
+        if sel_card == i {
+            put(mut out, mut p, sx - st.cam.dpr, sy - st.cam.dpr, sw + st.cam.dpr * 2.0, sh + st.cam.dpr * 2.0, radius + st.cam.dpr, RING, solid, 2.0 * st.cam.dpr)
+        } else if st.hover != NONE && st.c.val[i] == st.hover && st.hover_part == if st.c.has(i, GROUP) { 5 } else { 1 } {
+            put(mut out, mut p, sx, sy, sw, sh, radius, HOVER_RING, solid, st.cam.dpr)
+        }
+        if st.c.has_kids(i) && z > 0.24 {
+            let on = st.hover_part == if st.c.has(i, GROUP) { 5 } else { 3 } && st.hover == st.c.val[i]
+            let r = 8.5 * s
+            let cx = p.x(x + st.c.w[i])
+            let cy = p.y(y + PORT_Y)
+            let ka = solid * ramp(0.24, 0.34, z)
+            put(mut out, mut p, cx - r, cy - r, r * 2.0, r * 2.0, r, if on { KNOB_HOVER } else { KNOB_BODY }, ka, st.cam.dpr)
+            let arm = 3.5 * s
+            let thick = std.f64.max(1.4 * s, 1.0)
+            put(mut out, mut p, cx - arm, cy - thick * 0.5, arm * 2.0, thick, 0.0, KNOB_MARK, ka, 0.0)
+            if folded { put(mut out, mut p, cx - thick * 0.5, cy - arm, thick, arm * 2.0, 0.0, KNOB_MARK, ka, 0.0) }
+        }
+    }
+    if st.marks.on() { st.mark_up(seen, dust, view, far, mut out, mut p) }
+    st.pins(view, near, sel_card, mut out, mut p)
+    if names > 0.0 { places(st, view, names, mut text, mut p) }
+    st.seen = move seen
+    st.dust = move dust
+    p
+}
+
+/// Id and role of the title of a card.
+pub fn State.title_of(st: State, i: u64) -> (u32, u32) {
+    let root = st.c.val[i]
+    if st.c.has(i, GROUP) { return (i.to_u32(), T_GROUP) }
+    if root == 0 || st.v.has_key(root.to_u64()) { return (root, T_TITLE) }
+    if st.c.is_line(st.v, i) { (st.c.lines[st.c.ord[i].to_u64()], T_LINE) } else { (st.c.ord[i], T_INDEX) }
+}
+
+/// The head and the rows of one card, as letters, as bars, or fading from one to the other.
+priv fn card_body(st: State, i: u64, x: f64, y: f64, view: Rect, near: f64, bars: f64, solid: f64, sel_row: u32, mut out: [f32], mut text: [f32], mut p: Pen) {
+    let s = p.s
+    let root = st.c.val[i].to_u64()
+    let keyed = st.v.has_key(root)
+    let title_cells = if root == 0 { 1 } else if keyed { (st.v.key_b[root] - st.v.key_a[root] - 2).to_u64() } else { st.c.number_cells(st.v, i) }
+    if keyed && (title_cells > TITLE_CELLS || (st.v.kind[root] & KEY_ESC) != 0) { title_cells = std.num.min(TITLE_CELLS, measure(st.src, st.v.key_a[root].to_u64() + 1, st.v.key_b[root].to_u64() - 1, (st.v.kind[root] & KEY_ESC) != 0, TITLE_CELLS)) }
+    let left = x + PAD
+    let head_y = p.y(y + PORT_Y + 0.5)
+    let end = x + st.c.w[i] - PAD - if st.c.has_kids(i) { KNOB * 0.45 } else { 0.0 }
+    if y + HEAD > view.y0 && y < view.y1 {
+        if near > 0.0 {
+            let (id, role) = st.title_of(i)
+            write(mut text, mut p, p.x(left), head_y, s, TITLE_CELLS, id, role, near, INK_TITLE)
+            if st.c.hint[i] != NONE { write(mut text, mut p, p.x(left + (title_cells + 1).to_f64() * CELL), head_y, s, HINT_CELLS, st.c.hint[i], T_HINT, near, INK_QUIET) }
+            let cells = 2 + digits(st.c.members[i].to_u64())
+            write(mut text, mut p, p.x(end - cells.to_f64() * CELL), head_y, s, 14, i.to_u32(), T_COUNT, near, INK_QUIET)
+        }
+        if bars > 0.0 { bar(mut out, mut p, left, y + PORT_Y, title_cells, 7.0, BAR_TITLE, bars) }
+    }
+    let rows = st.c.open_rows(i)
+    let top = y + HEAD + 3.0
+    let r: u64 = if view.y0 > top { ((view.y0 - top) / ROW).floor().to_u64() } else { 0 }
+    if r < rows && top < view.y1 {
+        let object = st.v.type_of(root) == OBJECT
+        let array = st.v.type_of(root) == ARRAY
+        let stop = st.v.skip[root].to_u64()
+        let k = st.c.row_value(st.v, i, r)
+        let keys = st.c.key_cells[i].to_u64()
+        let value_x = left + if keys > 0 { keys.to_f64() * CELL + COLUMN } else { 0.0 }
+        // Hits are sorted, so the ones on this card are a run.
+        let hit = if st.find.hits.is_empty() { 0u64 } else { st.find.from(k.to_u32()) }
+        while r < rows && top + r.to_f64() * ROW < view.y1 {
+            let ry = top + r.to_f64() * ROW
+            while hit < st.find.hits.len() && st.find.hits[hit].to_u64() < k { hit += 1 }
+            let found = hit < st.find.hits.len() && st.find.hits[hit].to_u64() == k
+            let current = found && st.find.current.to_u64() == hit
+            let style = if current { ROW_NOW } else if sel_row != NONE && sel_row.to_u64() == r { ROW_SEL } else if found { ROW_HIT } else if st.hover == k.to_u32() && st.hover_part == 2 { ROW_HOVER } else { NONE }
+            if style != NONE { put(mut out, mut p, p.x(x + 5.0), p.y(ry), (st.c.w[i] - 10.0) * s, ROW * s, 4.0 * s, style, solid, 0.0) }
+            let mid = p.y(ry + ROW * 0.5)
+            let kind = st.v.type_of(k)
+            if near > 0.0 {
+                if object {
+                    write(mut text, mut p, p.x(left), mid, s, KEY_CELLS, k.to_u32(), T_KEY, near, INK_KEY)
+                } else if array {
+                    write(mut text, mut p, p.x(left), mid, s, 12, st.c.number(root, if st.c.rows[i] == st.c.members[i] && st.v.place.is_empty() { r } else { st.v.ordinal(k) }).to_u32(), T_INDEX, near, INK_QUIET)
+                }
+                write(mut text, mut p, p.x(value_x), mid, s, VALUE_CELLS, k.to_u32(), T_VALUE, near, ink_of(kind))
+            }
+            if bars > 0.0 {
+                if object { bar(mut out, mut p, left, ry + ROW * 0.5, std.num.min((st.v.key_b[k] - st.v.key_a[k] - 2).to_u64(), keys), 5.0, BAR_KEY, bars) }
+                let cells = if kind >= ARRAY { 3 } else { std.num.min((st.v.val_b[k] - st.v.val_a[k]).to_u64(), VALUE_CELLS) }
+                bar(mut out, mut p, value_x, ry + ROW * 0.5, cells, 5.0, BAR_VALUE + ink_of(kind), bars)
+            }
+            if (st.v.kind[k] & DUP_KEY) != 0 { put(mut out, mut p, p.x(x + 5.0), p.y(ry + 7.0), 3.0 * s, 8.0 * s, 1.5 * s, DUP_MARK, solid, 0.0) }
+            r += 1
+            k = st.c.next_row(st.v, object, k, stop)
+        }
+    }
+    if st.c.has_more(i) {
+        let ry = top + rows.to_f64() * ROW
+        if ry < view.y1 {
+            if st.hover_part == 4 && st.hover == st.c.val[i] { put(mut out, mut p, p.x(x + 5.0), p.y(ry), (st.c.w[i] - 10.0) * s, ROW * s, 4.0 * s, ROW_HOVER, solid, 0.0) }
+            if near > 0.0 { write(mut text, mut p, p.x(left), p.y(ry + ROW * 0.5), s, 20, i.to_u32(), T_MORE, near, INK_ACCENT) }
+            if bars > 0.0 { bar(mut out, mut p, left, ry + ROW * 0.5, 9, 5.0, BAR_KEY, bars) }
+        }
+    }
+}
+
+/// A line of text too small to read, as a bar of the same length.
+@inline
+priv fn bar(mut out: [f32], mut p: Pen, x: f64, y: f64, cells: u64, thick: f64, style: u32, a: f64) {
+    let h = std.f64.max(thick * p.s, 1.0)
+    put(mut out, mut p, p.x(x), p.y(y) - h * 0.5, cells.to_f64() * CELL * p.s, h, h * 0.5, style, a, 0.0)
+}
+
+/// Marks search results and the selection when the map is too small to read, so a hit among
+/// thousands of cards can still be seen.
+priv fn State.pins(st: State, view: Rect, near: f64, sel_card: u64, mut out: [f32], mut p: Pen) {
+    let d = st.cam.dpr
+    let a = 1.0 - near
+    let n = st.find.hits.len()
+    let step = n / PIN_CAP + 1
+    let k: u64 = 0
+    if a > 0.0 {
+        while k < n {
+            st.pin(st.find.hits[k].to_u64(), view, 3.0 * d, PIN, a, mut out, mut p)
+            k += step
+        }
+    }
+    if sel_card != std.u64.MAX && a > 0.0 {
+        let i = st.c.visible_holder(sel_card)
+        let w = std.f64.max(st.c.w[i] * p.s + 8.0 * d, 18.0 * d)
+        let h = std.f64.max(st.c.h[i] * p.s + 8.0 * d, 18.0 * d)
+        let cx = p.x(st.m.x(st.c, i) + st.c.w[i] * 0.5)
+        let cy = p.y(st.m.y(st.c, i) + st.c.h[i] * 0.5)
+        put(mut out, mut p, cx - w * 0.5, cy - h * 0.5, w, h, std.f64.min(9.0 * d, w * 0.5), RING, a, 2.0 * d)
+    }
+    if st.find.current != NONE && a > 0.0 { st.pin(st.find.hits[st.find.current.to_u64()].to_u64(), view, 5.5 * d, PIN_NOW, a, mut out, mut p) }
+}
+
+priv fn State.pin(st: State, value: u64, view: Rect, r: f64, style: u32, a: f64, mut out: [f32], mut p: Pen) {
+    let me = st.c.of[value]
+    let own = if me != NONE { me.to_u64() } else if st.v.up[value] == NONE { 0u64 } else { st.c.of[st.v.up[value].to_u64()].to_u64() }
+    let i = st.c.visible_holder(own)
+    let x = st.m.x(st.c, i) + st.c.w[i] * 0.5
+    let y = st.m.y(st.c, i) + std.f64.min(st.c.h[i] * 0.5, 80.0)
+    if x < view.x0 || x > view.x1 || y < view.y0 || y > view.y1 { return }
+    put(mut out, mut p, p.x(x) - r, p.y(y) - r, r * 2.0, r * 2.0, r, style, a, 1.5 * st.cam.dpr)
+}
+
+/// Names the larger regions at a fixed size once their cards are too small to read, the way a map
+/// names countries. Bigger regions go first and a name never covers another.
+priv fn places(st: State, view: Rect, a: f64, mut text: [f32], mut p: Pen) {
+    let d = st.cam.dpr
+    let em = 13.0 * d
+    let taken: Vec<Rect> = []
+    let n = st.c.len()
+    for level in 0..5u32 {
+        let i: u64 = 0
+        while i < n && taken.len() < PLACE_CAP {
+            let (w, h) = (st.c.sw[i] * p.s, st.c.sh[i] * p.s)
+            let small = w < 70.0 * d || h < 26.0 * d
+            let x = st.m.x(st.c, i)
+            let y = st.m.y(st.c, i)
+            let out_of_view = x > view.x1 || y > view.y1 || x + st.c.sw[i] < view.x0 || y + st.c.sh[i] < view.y0
+            if small || out_of_view || st.c.depth[i] > level || st.c.has(i, HIDDEN) {
+                i = std.num.max(st.c.skip[i].to_u64(), i + 1)
+                continue
+            }
+            if st.c.depth[i] == level && i > 0 {
+                let root = st.c.val[i].to_u64()
+                let keyed = st.v.has_key(root)
+                // An item of a list goes by its own name when it has one, and needs more room to be
+                // named at all, or a long list would cover the map in labels.
+                let hint = st.c.hint[i]
+                let (id, role, cells) = if keyed {
+                    let len = measure(st.src, st.v.key_a[root].to_u64() + 1, st.v.key_b[root].to_u64() - 1, true, TITLE_CELLS)
+                    (root.to_u32(), T_PLACE, std.num.min(len, TITLE_CELLS))
+                } else if hint != NONE {
+                    (hint, T_PLACE + 2, std.num.min((st.v.val_b[hint.to_u64()] - st.v.val_a[hint.to_u64()]).to_u64(), HINT_CELLS))
+                } else {
+                    let (id, role) = st.title_of(i)
+                    (id, if role == T_INDEX { T_PLACE + 1 } else { role - T_LINE + T_PLACE + 3 }, st.c.number_cells(st.v, i))
+                }
+                // The only branch of a named region covers the same ground, so its name would only repeat.
+                let q = st.c.up[i].to_u64()
+                let alone = st.c.depth[i] > 1 && st.c.skip[i] == st.c.skip[q] && i == q + 1
+                let roomy = !alone && (keyed || st.c.has(i, GROUP) || (w > 240.0 * d && h > 100.0 * d))
+                // A name stays inside its region while any of it is in view.
+                let lx = std.f64.max(p.x(x), 10.0 * d)
+                let ly = std.f64.max(p.y(y), 8.0 * d)
+                // Below the names of the regions around it, which often start at the same corner.
+                for t in taken {
+                    if t.x0 <= lx + em && t.x1 > lx && ly < t.y1 && ly + em * 1.5 > t.y0 { ly = t.y1 + d }
+                }
+                let r = Rect { x0: lx, y0: ly, x1: lx + cells.to_f64() * em * 0.6 + 6.0 * d, y1: ly + em * 1.5 }
+                let fits = roomy && r.x1 < p.x(x + st.c.sw[i]) + 40.0 * d && r.y1 < p.y(y + st.c.sh[i]) + 10.0 * d
+                let clear = true
+                for t in taken {
+                    if t.meets(r) { clear = false }
+                }
+                if fits && clear {
+                    taken.push(r)
+                    write(mut text, mut p, lx, ly + em * 0.75, em / 12.0, TITLE_CELLS, id, role, a * st.m.alpha(st.c, i), INK_TITLE)
+                }
+            }
+            i += 1
+        }
+    }
+}
+
+/// The whole map in a small box, for the overview. Answers how many boxes were written.
+pub fn State.overview(st: State, w: f64, h: f64, mut out: [f32]) -> u64 {
+    if !st.ready { return 0 }
+    let s = std.f64.min(w / st.c.sw[0], h / st.c.sh[0])
+    let p = Pen { boxes: 0, runs: 0, s, ox: (w - st.c.sw[0] * s) * 0.5, oy: (h - st.c.sh[0] * s) * 0.5 }
+    let all = Rect { x0: -100.0, y0: -100.0, x1: st.c.sw[0] + 100.0, y1: st.c.sh[0] + 100.0 }
+    let seen: Vec<u32> = []
+    let dust: Vec<u32> = []
+    st.ix.query(st.c, all, 2.0 / s, mut seen, mut dust)
+    let still = Motion.new()
+    let i: u64 = 0
+    while i < st.c.len() {
+        let big = st.c.sw[i] * s > 6.0 || st.c.sh[i] * s > 6.0
+        if st.c.has(i, FOLDED) || !st.c.has_kids(i) || !big {
+            i = st.c.skip[i].to_u64()
+            continue
+        }
+        if i > 0 && st.c.depth[i] < 6 { put(mut out, mut p, p.x(still.x(st.c, i)), p.y(st.c.y[i]), st.c.sw[i] * s, st.c.sh[i] * s, 1.5, LAND, 1.0, 0.0) }
+        i += 1
+    }
+    for d in dust {
+        let b = st.ix.boxes[d.to_u64()]
+        put(mut out, mut p, p.x(b.x0), p.y(b.y0), std.f64.max((b.x1 - b.x0) * s, 1.0), std.f64.max((b.y1 - b.y0) * s, 1.0), 0.0, DUST, 0.8, 0.0)
+    }
+    for k in seen {
+        let c = k.to_u64()
+        put(mut out, mut p, p.x(st.c.x[c]), p.y(st.c.y[c]), std.f64.max(st.c.w[c] * s, 1.0), std.f64.max(st.c.h[c] * s, 1.0), 0.0, CARD_FAR, 1.0, 0.0)
+    }
+    if st.marks.on() { st.mark_far(still, seen, dust, all, 1.0, 4.0 * st.cam.dpr, mut out, mut p) }
+    p.boxes
+}
+
+/// A number like 12,345.
+priv fn put_grouped(mut out: std.bytes.Bytes, n: u64) {
+    let part: u64 = 1
+    while n / part >= 1000 { part *= 1000 }
+    out.push_u64(n / part)
+    while part > 1 {
+        part /= 1000
+        out.push_byte(',')
+        let rest = n / part % 1000
+        if rest < 100 { out.push_byte('0') }
+        if rest < 10 { out.push_byte('0') }
+        out.push_u64(rest)
+    }
+}
+
+/// The letters of a text run, as UTF-8 ready to draw.
+pub fn State.letters(st: State, id: u32, role: u32, mut out: std.bytes.Bytes) {
+    let i = id.to_u64()
+    if role == T_INDEX || role == T_PLACE + 1 {
+        // The id of an index is the index.
+        out.push_u64(i)
+        return
+    }
+    if role == T_LINE || role == T_PLACE + 3 {
+        out.push_str("Line ")
+        put_grouped(mut out, i)
+        return
+    }
+    if role == T_GROUP || role == T_PLACE + 4 {
+        out.push_str("Lines ")
+        put_grouped(mut out, st.c.first_line(i).to_u64())
+        put_utf8(mut out, 0x2013)
+        put_grouped(mut out, st.c.last_line(i).to_u64())
+        return
+    }
+    if role == T_PLACE + 2 {
+        let (a, b) = (st.v.val_a[i].to_u64(), st.v.val_b[i].to_u64())
+        if st.v.type_of(i) == STRING { put_shown(st.src, a + 1, b - 1, (st.v.kind[i] & VAL_ESC) != 0, HINT_CELLS, mut out) } else { put_value(st, i, HINT_CELLS, mut out) }
+        return
+    }
+    if role == T_COUNT || role == T_MORE {
+        if role == T_MORE {
+            out.push_u64((st.c.rows[i].to_u64() - st.c.open_rows(i)))
+            out.push_str(" more rows")
+            return
+        }
+        let object = st.v.type_of(st.c.val[i].to_u64()) == OBJECT && !st.c.has(i, GROUP)
+        out.push_byte(if object { '{' } else { '[' })
+        out.push_u64(st.c.members[i].to_u64())
+        out.push_byte(if object { '}' } else { ']' })
+        return
+    }
+    if role == T_VALUE || role == T_HINT {
+        put_value(st, i, if role == T_HINT { HINT_CELLS } else { VALUE_CELLS }, mut out)
+        return
+    }
+    let cap = if role == T_KEY { KEY_CELLS } else { TITLE_CELLS }
+    if i == 0 {
+        out.push_byte('$')
+        return
+    }
+    put_shown(st.src, st.v.key_a[i].to_u64() + 1, st.v.key_b[i].to_u64() - 1, (st.v.kind[i] & KEY_ESC) != 0, cap, mut out)
+}
+
+priv fn put_value(st: State, i: u64, cap: u64, mut out: std.bytes.Bytes) {
+    let t = st.v.type_of(i)
+    let a = st.v.val_a[i].to_u64()
+    let b = st.v.val_b[i].to_u64()
+    if t == STRING {
+        out.push_byte('"')
+        let esc = (st.v.kind[i] & VAL_ESC) != 0
+        if measure(st.src, a + 1, b - 1, esc, cap) + 2 <= cap {
+            put_shown(st.src, a + 1, b - 1, esc, cap, mut out)
+            out.push_byte('"')
+        } else {
+            // Longer than its room, even when only the closing quote does not fit.
+            put_cut(st.src, a + 1, b - 1, esc, cap - 1, mut out)
+        }
+    } else if t >= ARRAY {
+        let card = st.c.of[i]
+        out.push_byte(if t == OBJECT { '{' } else { '[' })
+        if card != NONE { out.push_u64(st.c.members[card.to_u64()].to_u64()) }
+        out.push_byte(if t == OBJECT { '}' } else { ']' })
+    } else {
+        put_shown(st.src, a, b, false, cap, mut out)
+    }
+}

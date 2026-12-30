@@ -1,0 +1,30 @@
+/// Marks on the map, for tools. See `web/jobs.js` for the names of the meanings.
+namespace atlas.marks_calls
+
+/// Gives the listed values a meaning: 1 added, 2 removed, 4 changed, 8 attention, 0 none.
+/// [[atlas_marks_show]] makes them visible.
+@export("atlas_marks_put")
+pub fn atlas_marks_put(h: u64, values: [u32], meaning: u32) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        if !st.ready { return 0 }
+        st.marks.put(st.v.len(), values, (meaning & 15).to_u8())
+        1
+    } ?? 0
+}
+
+@export("atlas_marks_show")
+pub fn atlas_marks_show(h: u64) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        if !st.ready { return 0 }
+        st.marks.settle(st.v, st.c, st.ix)
+        1
+    } ?? 0
+}
+
+@export("atlas_marks_clear")
+pub fn atlas_marks_clear(h: u64) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        st.marks = atlas.Marks.new()
+        1
+    } ?? 0
+}

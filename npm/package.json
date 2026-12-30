@@ -1,0 +1,32 @@
+{
+  "name": "jsonglide",
+  "version": "0.1.0",
+  "description": "Opens a JSON file as a map in your browser. Made for large files. The file stays on your computer.",
+  "keywords": ["json", "json-viewer", "viewer", "visualize", "graph", "map", "large-files", "cli"],
+  "homepage": "https://jsonglide.keyframery.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BriyanPatel/jsonglide.git",
+    "directory": "npm"
+  },
+  "bugs": "https://github.com/BriyanPatel/jsonglide/issues",
+  "license": "MIT",
+  "author": "Keyframery (https://keyframery.com)",
+  "type": "module",
+  "bin": {
+    "jsonglide": "src/cli.js"
+  },
+  "files": [
+    "src",
+    "app",
+    "THIRD-PARTY-NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "take-app": "node scripts/take-app.js",
+    "test": "node --test",
+    "prepublishOnly": "node scripts/take-app.js && node --test"
+  }
+}

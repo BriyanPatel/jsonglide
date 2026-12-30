@@ -1,0 +1,196 @@
+{
+  "about": "What JSONGlide can do and what it cannot do yet, the questions, and the two other ways to open it. `works` switches each feature. The build stops when a feature is on and the app in app-copy/ does not have it, or when `vscode` or `npx` is on without its address. Set `vscode` or `npx` to false and that part, and only that, leaves the page. `film` puts a quiet button beside the buttons of the opening that shows the film in a dialog: run `npm run film -- <the final render>` first, which writes the files named in `film` into public/. `captions` is a .vtt file in public/, or empty when nobody speaks. Texts are a string, or a list from which the first entry is taken whose `needs` all work. `unless` names features that would make a text untrue. In `lead`, `can` and `cannot`, `needs` and `unless` decide whether an entry is shown. In `parts`, each word has the feature it needs. The markup is in index.html and parts/. Numbers only as {{key}} from numbers.json. Never name or hint at another product.",
+  "works": {
+    "compare": true,
+    "odd": true,
+    "jsonl": true,
+    "yaml": true,
+    "csv": true,
+    "xml": true,
+    "types": true,
+    "schema": true,
+    "table": true,
+    "tree": true,
+    "jq": true,
+    "vscode": true,
+    "npx": true,
+    "film": false
+  },
+  "film": {
+    "label": "Watch the film",
+    "title": "JSONGlide, the film",
+    "file": "film/jsonglide-film.mp4",
+    "poster": "film/jsonglide-film.avif",
+    "captions": "",
+    "w": 1920,
+    "h": 1080
+  },
+  "app": {
+    "alt": "The app with lights.json open: a search field above, the source at the left, the map with one card selected and a small overview"
+  },
+  "also": {
+    "before": "Also opens",
+    "parts": [
+      [
+        "jsonl",
+        "JSON Lines"
+      ],
+      [
+        "csv",
+        "CSV"
+      ],
+      [
+        "yaml",
+        "YAML"
+      ],
+      [
+        "xml",
+        "XML"
+      ]
+    ]
+  },
+  "lead": [
+    {
+      "id": "compare",
+      "needs": [
+        "compare"
+      ],
+      "title": "Two files compared on one map",
+      "text": "Added parts are green, removed parts red, changed values violet. The view flies from one difference to the next, with the old and the new value side by side. The result can be saved as a report or as a JSON Patch.",
+      "where": "Compare two files",
+      "alt": "Two versions of lights.json on one map. Whole blocks of cards are green or red, stripes of cards are violet, and a list at the side counts and names every difference"
+    },
+    {
+      "id": "check",
+      "needs": [
+        "odd"
+      ],
+      "title": "What stands out in the data",
+      "text": "A missing or misspelled key, a rare typo, text where the others have a number, a date that is not in the calendar. Each one is told in a plain sentence and marked on the map. The app calls it unusual, not wrong.",
+      "where": "Check the data",
+      "alt": "A list of findings beside the map. One card is selected: its key is spelled heigth where the others have height"
+    }
+  ],
+  "can": [
+    {
+      "view": "formats",
+      "needs": [
+        "jsonl",
+        "yaml",
+        "csv",
+        "xml"
+      ],
+      "title": "JSON Lines, CSV, YAML and XML",
+      "text": "Each opens as the same kind of map. Documents can be saved in these formats too, and the app says first what a format cannot hold."
+    },
+    {
+      "view": "table",
+      "needs": [
+        "table",
+        "tree"
+      ],
+      "title": "Table and tree",
+      "text": "The same document as rows or as an outline. Columns sort and filter, and values can be edited there as well."
+    },
+    {
+      "view": "jq",
+      "needs": [
+        "jq"
+      ],
+      "title": "jq",
+      "text": "The real jq, inside the page. It runs while the filter is typed, and the result can become a map of its own."
+    },
+    {
+      "view": "types",
+      "needs": [
+        "types"
+      ],
+      "title": "Types",
+      "text": "TypeScript, Go, Rust and Kotlin, made from the whole document or from one value."
+    },
+    {
+      "view": "schema",
+      "needs": [
+        "schema"
+      ],
+      "title": "JSON Schema",
+      "text": "Checks a document and marks each fault on the map, or writes a schema from the data."
+    },
+    {
+      "view": "app",
+      "at": "toggle-source",
+      "title": "The source beside the map",
+      "text": "Both follow each other. The map can also be saved as a picture, PNG or SVG."
+    }
+  ],
+  "cannot": [
+    {
+      "text": "Files over {{file_limit}}. Two files to compare can have {{compare_limit}} together, and jq takes files up to {{jq_limit}}."
+    },
+    {
+      "text": "New keys or list items on the map. The source text can take them, in files up to {{edit_limit}}."
+    },
+    {
+      "text": "Comments in JSON. A file that has some is refused, and the app shows the line."
+    },
+    {
+      "needs": [
+        "yaml"
+      ],
+      "text": "Comments in YAML after saving. The app says so before it saves."
+    },
+    {
+      "text": "An SVG of a very large map. The limit is {{svg_limit}} cards."
+    }
+  ],
+  "ways": {
+    "command": {
+      "needs": [
+        "npx"
+      ],
+      "title": "In the terminal",
+      "code": "npx jsonglide file.json",
+      "text": "Opens the file as a map in the browser, also CSV, YAML and XML. It needs {{node}} or newer."
+    },
+    "editor": {
+      "needs": [
+        "vscode"
+      ],
+      "title": "In VS Code",
+      "text": "The map beside the text of a JSON or JSON Lines file. Each follows the other, and an edit on the map is an edit in the document, with the same undo.",
+      "label": "Get the extension",
+      "href": "https://marketplace.visualstudio.com/items?itemName=keyframery.jsonglide",
+      "alt": "VS Code with the text of a JSON file at the left and its map at the right. The same value is selected in both"
+    }
+  },
+  "questions": [
+    {
+      "q": "Is it free?",
+      "a": "Yes. JSONGlide is open source under the MIT licence."
+    },
+    {
+      "q": "How large can a file be?",
+      "a": "Up to {{file_limit}}. The largest one it has opened is {{largest_file}}. For YAML the limit is {{yaml_limit}}, for XML {{xml_limit}}. Small files work just as well, and JSON can be pasted or typed too."
+    },
+    {
+      "q": "Which files does it open?",
+      "a": "JSON, JSON Lines, CSV, TSV, YAML and XML, and files that are made of XML, such as SVG and RSS. The map shows them as JSON."
+    },
+    {
+      "q": "Does jq run on a server?",
+      "a": "No. It is the real jq, compiled to WebAssembly. It runs inside the page like everything else, so the file stays in the tab."
+    },
+    {
+      "q": "Does it work offline?",
+      "a": "Yes. The app is one file. Saved to disk and opened from there, it needs no server."
+    },
+    {
+      "q": "Which browsers does it need?",
+      "a": "One with {{webgl}}. {{browsers}}"
+    },
+    {
+      "q": "Does it work on a phone?",
+      "a": "{{phones}}"
+    }
+  ]
+}

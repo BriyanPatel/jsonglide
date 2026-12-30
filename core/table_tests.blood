@@ -1,0 +1,55 @@
+namespace atlas
+
+priv fn table_of(text: str, root: str) -> (State, Table) {
+    let st = State.new()
+    st.read(text, true)
+    let _ = st.read_on(1 << 30, 0.0)
+    assert st.ready
+    let t = Table.new()
+    t.begin(st, resolve_path(st.src, st.v, st.c, root).to_u64())
+    while t.step(st, 1) < 2.0 {}
+    (move st, move t)
+}
+
+/// Sorts by a column in single steps and answers what stands in it, one after another.
+priv fn sorted(text: str, down: bool) -> str {
+    let (st, t) = table_of(text, "$")
+    t.sort(0, down)
+    while t.sort_on(st, 1) < 2.0 {}
+    let out = std.bytes.Bytes.new()
+    for r in t.shown {
+        let cost: u64 = 0
+        let k = t.pick(st, t.rows[r.to_u64()].to_u64(), 0, mut cost)
+        if out.len() > 0 { out.push_byte(' ') }
+        if k == NONE { out.push_byte('-') } else { out.push_bytes(st.src[st.v.val_a[k.to_u64()].to_u64()..st.v.val_b[k.to_u64()].to_u64()]) }
+    }
+    out.to_str() ?? "?"
+}
+
+test "numbers are sorted by their exact value, and equal ones keep their order" {
+    let list = r#"[{"a":12345678901234567891},{"a":1.50},{"a":-1e-400},{"a":1.5},{"a":12345678901234567890},{"a":0},{"a":-0.0},{"a":9e2500},{"a":1e3000},{"a":0.00001},{"a":15e-1},{"a":-2},{"a":1e999999999999999999},{"a":123456789012345.6},{"a":123456789012345.55}]"#
+    assert sorted(list, false) == "-2 -1e-400 0 -0.0 0.00001 1.50 1.5 15e-1 123456789012345.55 123456789012345.6 12345678901234567890 12345678901234567891 9e2500 1e3000 1e999999999999999999"
+    assert sorted(list, true) == "1e999999999999999999 1e3000 9e2500 12345678901234567891 12345678901234567890 123456789012345.6 123456789012345.55 1.50 1.5 15e-1 0.00001 0 -0.0 -1e-400 -2"
+}
+
+test "unlike things have a fixed order, and what is missing is last both ways" {
+    let list = r#"[{"a":null},{},{"a":"b"},{"a":[1,2]},{"a":true},{"a":2},{"a":{}},{"a":false},{"a":""},{"a":"É2"},{"a":"e10"},{"a":"Ω b"},{"a":"Ω a"},{"a":"\u0065"}]"#
+    assert sorted(list, false) == r#"2 "" "b" "\u0065" "e10" "É2" "Ω a" "Ω b" false true null {} [1,2] -"#
+    assert sorted(list, true) == r#"[1,2] {} null true false "Ω b" "Ω a" "É2" "e10" "\u0065" "b" "" 2 -"#
+}
+
+test "columns keep repeated keys apart, and see through escapes" {
+    let (st, t) = table_of(r#"[{"a":1,"b":2,"\u0061":3,"a":4},{"b":5,"c":6},7,[],[8,9],{"c":10,"a":11}]"#, "$")
+    let out: Vec<u32> = []
+    // a, b, a again, a again, c, the row itself, positions 0 and 1
+    assert t.cols.len() == 8 && t.cols[2].nth == 1 && t.cols[3].nth == 2 && t.itself == 5
+    t.cells(st, 0, 10, 0, 8, mut out)
+    assert out.len() == 60
+    assert out[0..10] == [1u32, 0, 2, 3, 4, 5, NONE, NONE, NONE, NONE]
+    assert out[10..20] == [6u32, 1, NONE, 7, NONE, NONE, 8, NONE, NONE, NONE]
+    assert out[20..30] == [9u32, 2, NONE, NONE, NONE, NONE, NONE, 9, NONE, NONE]
+    assert out[40..50] == [11u32, 4, NONE, NONE, NONE, NONE, NONE, NONE, 12, 13]
+    assert t.find(st, 4) == (0u32, 0u32, 2u32)
+    assert t.find(st, 14) == (5u32, 5u32, NONE)
+    assert t.find(st, 0) == (NONE, NONE, NONE)
+}

@@ -1,0 +1,38 @@
+/// The map of a comparison, for JavaScript. See `web/guest.js`.
+namespace atlas.compare_calls
+
+@export("atlas_compare_places")
+pub fn atlas_compare_places(h: u64, pairs: [u32]) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        if !st.ready { return 0 }
+        st.places(pairs)
+        1
+    } ?? 0
+}
+
+/// Copies the value of each card that can be seen, or `NONE`, and where the card is: x, y, width and
+/// height of its branch. Answers how many cards there are.
+@export("atlas_compare_cards")
+pub fn atlas_compare_cards(h: u64, mut value: [u32], mut at: [f32]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        let n = std.num.min(st.c.len(), value.len())
+        for i in 0..n {
+            value[i] = if st.c.has(i, atlas.HIDDEN) { atlas.NONE } else { st.c.val[i] }
+            let (w, hh) = st.m.span(st.c, i)
+            at[i * 4] = st.m.x(st.c, i).to_f32()
+            at[i * 4 + 1] = st.m.y(st.c, i).to_f32()
+            at[i * 4 + 2] = w.to_f32()
+            at[i * 4 + 3] = hh.to_f32()
+        }
+        st.c.len().to_u32()
+    } ?? 0
+}
+
+@export("atlas_compare_enter")
+pub fn atlas_compare_enter(h: u64, from: [f32], now: f64) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        if !st.ready { return 0 }
+        st.enter(from, now)
+        1
+    } ?? 0
+}

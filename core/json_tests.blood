@@ -1,0 +1,149 @@
+namespace atlas
+
+priv struct Read { p: Parser, v: Values }
+
+priv fn read(s: str, budget: u64 = 1_000_000) -> Read {
+    let d: [u8] = s
+    let p = Parser.new()
+    let v = Values.new()
+    p.begin(d)
+    let turns: u64 = 0
+    while !p.step(d, mut v, budget) {
+        turns += 1
+        assert turns < 100_000
+    }
+    Read { p, v }
+}
+
+priv fn accepts(s: str) -> bool { read(s).p.fault == .None && read(s, 0).p.fault == .None }
+
+priv fn refuses(s: str, f: Fault, line: u64, col: u64) -> bool {
+    let d: [u8] = s
+    // The answer must be the same whether the text is read in one go or one token at a time.
+    let a = read(s).p
+    let b = read(s, 0).p
+    a.fault == f && b.fault == f && a.fault_at == b.fault_at && line_col(d, a.fault_at) == (line, col)
+}
+
+test "simple documents" {
+    assert accepts("{}")
+    assert accepts("[]")
+    assert accepts(" \r\n\t[ ] ")
+    assert accepts("0")
+    assert accepts("-0.0e+10")
+    assert accepts("\"\"")
+    assert accepts("true")
+    assert accepts("null")
+    assert accepts(r#"{"a":[1,2,{"b":null}],"c":"\u00e9\ud83d\ude00\\\"\/\b\f\n\r\t"}"#)
+}
+
+test "values, links and kinds" {
+    let s = r#"{"a":[1,"x\n"],"b\t":{},"c":true}"#
+    let r = read(s)
+    let v = r.v
+    assert v.len() == 6
+    assert v.type_of(0) == OBJECT && v.type_of(1) == ARRAY && v.type_of(2) == NUMBER
+    assert v.kind[3] == STRING | VAL_ESC
+    assert v.kind[4] == OBJECT | KEY_ESC
+    assert v.is_empty_container(4) && !v.is_empty_container(1)
+    assert v.type_of(5) == TRUE
+    assert v.up[0] == NONE && v.up[1] == 0 && v.up[2] == 1 && v.up[5] == 0
+    assert v.skip[0] == 6 && v.skip[1] == 4 && v.skip[4] == 5
+    assert s[v.key_a[1].to_u64()..v.key_b[1].to_u64()] == "\"a\""
+    assert s[v.val_a[1].to_u64()..v.val_b[1].to_u64()] == r#"[1,"x\n"]"#
+    assert !v.has_key(2) && v.has_key(5)
+    assert r.p.max_depth == 2
+}
+
+test "reading in small steps gives the same model" {
+    let s = r#" {"k" : [ 1, 22, {"q":"z"}, [ [ ] ] ], "m": -1.5e3 } "#
+    let a = read(s).v
+    for budget in 0..20u64 {
+        let b = read(s, budget).v
+        assert a.kind == b.kind && a.val_a == b.val_a && a.val_b == b.val_b && a.skip == b.skip && a.key_a == b.key_a
+    }
+}
+
+test "numbers follow the RFC grammar" {
+    for s in ["01", "-01", "1.", "1.e3", "1e", "1e+", "-", "1x", "0x10", "1.2.3", "--1", "1_000"] {
+        assert read(s).p.fault == .BadNumber
+    }
+    for s in ["+1", ".5"] { assert read(s).p.fault == .BadNumber }
+    for s in ["NaN", "Infinity", "True", "nul", "trueish", "undefined"] { assert read(s).p.fault == .BadWord }
+    assert accepts("123456789012345678901234567890.000000000000000000000000000001e-999999")
+}
+
+test "each fault has the exact place" {
+    assert refuses("", .Empty, 1, 1)
+    assert refuses("  \n ", .Empty, 2, 2)
+    assert refuses("{\n  \"a\": 1,\n}", .TrailingComma, 3, 1)
+    assert refuses("[1,\n2,\n]", .TrailingComma, 3, 1)
+    assert refuses("{\"a\" 1}", .WantColon, 1, 6)
+    assert refuses("{\"a\":1 \"b\":2}", .WantCommaObject, 1, 8)
+    assert refuses("[1 2]", .WantCommaArray, 1, 4)
+    assert refuses("{a:1}", .WantKey, 1, 2)
+    assert refuses("{'a':1}", .SingleQuote, 1, 2)
+    assert refuses("[1] x", .ExtraData, 1, 5)
+    assert refuses("[1", .Unclosed, 1, 3)
+    assert refuses("{\"a\":", .Unclosed, 1, 6)
+    assert refuses("[1}", .Mismatched, 1, 3)
+    assert refuses("[\"ab\ncd\"]", .UnclosedString, 1, 2)
+    assert refuses("[\"\t\"]", .ControlChar, 1, 3)
+    assert refuses(r#"["a\x"]"#, .BadEscape, 1, 4)
+    assert refuses(r#"["\u12g4"]"#, .BadUnicodeEscape, 1, 3)
+    assert refuses("[1, // no\n2]", .Comment, 1, 5)
+    assert refuses("[,1]", .WantValue, 1, 2)
+    assert refuses("{,}", .WantKey, 1, 2)
+    assert refuses("{\"a\":}", .WantValue, 1, 6)
+    assert refuses("]", .WantValue, 1, 1)
+}
+
+test "columns count characters and lines take any ending" {
+    assert refuses("[\"\u{e9}\u{1F600}\" x]", .WantCommaArray, 1, 7)
+    assert refuses("[\r\n1,\r2 3]", .WantCommaArray, 3, 3)
+}
+
+priv fn bad_at(d: [u8]) -> u64 {
+    let p = Parser.new()
+    p.begin(d)
+    assert p.finished() && p.fault == .BadUtf8
+    p.fault_at
+}
+
+test "bytes that are not UTF-8 are refused with their place" {
+    let d: Vec<u8> = b"[\"ab\xff\"]"
+    let p = Parser.new()
+    p.begin(d)
+    assert p.finished() && p.fault == .BadUtf8 && p.fault_at == 4
+    assert line_col(d, 4) == (1, 5)
+    // A character that is cut short is named by its first byte, a stray byte by its own place.
+    assert bad_at(b"[\"a\xe2\x82\"]") == 3
+    assert bad_at(b"[\"a\xf0\x9f\x98x\"]") == 3
+    assert bad_at(b"[\"\xc3\xa9\x82\"]") == 4
+}
+
+test "a byte order mark is skipped and not counted" {
+    let d: Vec<u8> = b"\xef\xbb\xbf[1 2]"
+    let p = Parser.new()
+    let v = Values.new()
+    p.begin(d)
+    let _ = p.step(d, mut v, 100)
+    assert p.bom == 3 && p.fault == .WantCommaArray && line_col(d, p.fault_at) == (1, 4)
+}
+
+test "very deep nesting does not use the call stack" {
+    let n: u64 = 200_000
+    let d: Vec<u8> = Vec.with_capacity(n * 2)
+    for _i in 0..n { d.push('[') }
+    for _i in 0..n { d.push(']') }
+    let p = Parser.new()
+    let v = Values.new()
+    p.begin(d)
+    while !p.step(d, mut v, 4096) {}
+    assert p.fault == .None && v.len() == n && p.max_depth.to_u64() == n
+    d.truncate(n + 5)
+    p.begin(d)
+    let w = Values.new()
+    while !p.step(d, mut w, 4096) {}
+    assert p.fault == .Unclosed && p.fault_at == n + 5
+}

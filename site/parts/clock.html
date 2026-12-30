@@ -1,0 +1,34 @@
+<section class="part clock" id="clock" data-part="clock">
+  <div class="wide">
+    <div class="clock-top">
+      <div class="lead">
+        <h2>The same clock, on this computer</h2>
+        <p>This page makes a file, opens it with the same engine and stops the clock when the complete map is drawn. Making the file is not counted.</p>
+      </div>
+      <x-lit class="clock-card seam" id="yours">
+        <p class="clock-read"><output class="clock-time" id="proof-time"></output> <span id="proof-what">Not started</span></p>
+        <div class="clock-sizes" role="group" aria-label="Start the clock with a file of this size">
+          <button type="button" data-proof="2">{{proof_s}}<span class="unseen"> cards</span></button>
+          <button type="button" data-proof="10">{{proof_m}}<span class="unseen"> cards</span></button>
+          <button type="button" data-proof="19">{{proof_l}}<span class="unseen"> cards</span></button>
+        </div>
+        <p class="fine" id="proof-said" role="status">Choose a number of cards. The clock starts when the file is made, and stops by itself.</p>
+      </x-lit>
+      <x-lit class="clock-stage" id="proof-stage" data-road-in="top 78% / none" data-road-out="bottom 80% / none">
+        <div class="map" id="proof-map" tabindex="-1" role="application" aria-label="Map of the file made on your computer. Arrow keys move between values, plus and minus zoom, F shows the whole map.">
+          <div class="still" aria-hidden="true"><x-picture name="bench" w="1100" h="640"></div>
+          <div class="zoom" role="group" aria-label="Zoom">
+            <button class="icon" type="button" data-proof-zoom="out" aria-label="Zoom out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10"/></svg></button>
+            <button class="icon" type="button" data-proof-zoom="in" aria-label="Zoom in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M10 5v10"/></svg></button>
+            <button class="word" type="button" data-proof-zoom="fit">Fit</button>
+          </div>
+        </div>
+      </x-lit>
+    </div>
+    <div class="rows clock-more">
+      <details><summary>What is measured</summary><p>{{bench_machine}} Each time is the middle one of five runs. The camera comes to rest a little later than the map is complete: after {{open1k_glide}} with {{cards_1k}} cards and {{open100k_glide}} with {{cards_100k}}.</p><p>The test files are generated and regular, so your own files can behave differently. <a href="https://github.com/BriyanPatel/jsonglide/blob/HEAD/docs/benchmarks.md" data-count="github_click" data-place="speed">How we measured</a></p></details>
+      <details><summary>How it moves</summary><p>Dragging the whole map ran at {{fps_glide}} frames a second with {{cards_1k}} cards. {{fps_late}}</p></details>
+      <details><summary>Where it stops</summary><p>Files over {{file_limit}} are refused. The one with {{largest_file}} took about {{largest_memory}} of memory, so a small computer or a phone will stop earlier.</p></details>
+    </div>
+  </div>
+</section>

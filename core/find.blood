@@ -1,0 +1,282 @@
+/// Search over keys and values. It works on decoded text, so `é` finds `\u00e9` too, and it runs
+/// in slices so the map keeps moving while a large file is searched.
+namespace atlas
+
+@derive(Copy, Eq)
+pub enum Scope { All, Keys, Values }
+
+pub struct Finder {
+    /// The needle as folded characters.
+    pub needle: Vec<u32>
+    /// The same as bytes when it is plain ASCII: the fast path.
+    pub plain: Vec<u8>
+    pub ascii: bool
+    pub scope: Scope
+    pub at: u64
+    pub on: bool
+    /// Matching values in reading order.
+    pub hits: Vec<u32>
+    pub current: u32
+}
+
+pub fn Finder.new() -> Finder {
+    Finder { needle: [], plain: [], ascii: true, scope: .All, at: 0, on: false, hits: [], current: NONE }
+}
+
+@inline
+priv fn low(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+priv fn fold(c: u32) -> u32 {
+    if c < 128 { return low(c.to_u8()).to_u32() }
+    std.text.fold_char(std.text.Char(c))
+}
+
+pub fn Finder.start(mut f: Finder, text: [u8], scope: Scope) {
+    f.needle.clear()
+    f.plain.clear()
+    f.hits.clear()
+    f.ascii = true
+    f.scope = scope
+    f.at = 0
+    f.current = NONE
+    let i: u64 = 0
+    while i < text.len() {
+        // The needle is what a person typed: a backslash in it is just a backslash.
+        let s = if text[i] == '\\' { Scalar { c: 92, next: i + 1, lone: false } } else { next_scalar(text, i) }
+        let c = fold(s.c)
+        f.needle.push(c)
+        if c < 128 { f.plain.push(c.to_u8()) } else { f.ascii = false }
+        i = s.next
+    }
+    f.on = f.needle.len() > 0
+}
+
+priv fn holds(f: Finder, d: [u8], a: u64, b: u64, esc: bool) -> bool {
+    if f.ascii && !esc {
+        let m = f.plain.len()
+        if b - a < m { return false }
+        let want: [u8] = f.plain
+        let first = want[0]
+        for i in a..b - m + 1 {
+            if low(d[i]) != first { continue }
+            let k: u64 = 1
+            while k < m && low(d[i + k]) == want[k] { k += 1 }
+            if k == m { return true }
+        }
+        return false
+    }
+    let i = a
+    while i < b {
+        let k: u64 = 0
+        let j = i
+        while k < f.needle.len() && j < b {
+            let s = if esc || d[j] != '\\' { next_scalar(d, j) } else { Scalar { c: 92, next: j + 1, lone: false } }
+            if fold(s.c) != f.needle[k] { break }
+            k += 1
+            j = s.next
+        }
+        if k == f.needle.len() { return true }
+        i = if esc || d[i] != '\\' { next_scalar(d, i).next } else { i + 1 }
+    }
+    false
+}
+
+/// Looks at up to `count` more values. Answers true when the search is over.
+pub fn Finder.step(mut f: Finder, d: [u8], v: Values, count: u64) -> bool {
+    if !f.on { return true }
+    let end = std.num.min(f.at + count, v.len())
+    for i in f.at..end {
+        let hit = false
+        if f.scope != .Values && v.has_key(i) {
+            hit = holds(f, d, v.key_a[i].to_u64() + 1, v.key_b[i].to_u64() - 1, (v.kind[i] & KEY_ESC) != 0)
+        }
+        let t = v.type_of(i)
+        if !hit && f.scope != .Keys && t < ARRAY {
+            let a = v.val_a[i].to_u64()
+            let b = v.val_b[i].to_u64()
+            hit = if t == STRING { holds(f, d, a + 1, b - 1, (v.kind[i] & VAL_ESC) != 0) } else { holds(f, d, a, b, false) }
+        }
+        if hit { f.hits.push(i.to_u32()) }
+    }
+    f.at = end
+    end == v.len()
+}
+
+/// First hit at or after value `i`, as an index into `hits`.
+pub fn Finder.from(f: Finder, i: u32) -> u64 {
+    let lo: u64 = 0
+    let hi = f.hits.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if f.hits[mid] < i { lo = mid + 1 } else { hi = mid }
+    }
+    lo
+}
+
+/// Finds the value a JSONPath names, or `NONE`. It reads plain names, indexes and quoted names.
+pub fn resolve_path(d: [u8], v: Values, c: Cards, path: [u8]) -> u32 {
+    if path.len() == 0 || path[0] != '$' { return NONE }
+    let at: u64 = 0
+    let i: u64 = 1
+    let n = path.len()
+    while i < n {
+        let name = std.bytes.Bytes.new()
+        let index = std.u64.MAX
+        if path[i] == '.' {
+            i += 1
+            while i < n && path[i] != '.' && path[i] != '[' {
+                name.push_byte(path[i])
+                i += 1
+            }
+        } else if path[i] == '[' && i + 1 < n && (path[i + 1] == '\'' || path[i + 1] == '"') {
+            let quote = path[i + 1]
+            i += 2
+            while i < n && path[i] != quote {
+                if path[i] != '\\' {
+                    name.push_byte(path[i])
+                    i += 1
+                } else if i + 1 >= n {
+                    return NONE
+                } else if path[i + 1] == 'u' {
+                    for k in 2..6u64 {
+                        if i + k >= n || !hex_digit(path[i + k]) { return NONE }
+                    }
+                    // Here the second half of a pair may be anything, so it is checked before it is read.
+                    let pair = i + 11 < n && path[i + 6] == '\\' && path[i + 7] == 'u'
+                    if pair {
+                        for k in 8..12u64 {
+                            if !hex_digit(path[i + k]) { return NONE }
+                        }
+                    }
+                    let s = next_scalar(path, i)
+                    put_utf8(mut name, s.c)
+                    i = s.next
+                } else {
+                    let s = next_scalar(path, i)
+                    put_utf8(mut name, s.c)
+                    i = s.next
+                }
+            }
+            if i + 1 >= n || path[i + 1] != ']' { return NONE }
+            i += 2
+        } else if path[i] == '[' {
+            i += 1
+            index = 0
+            let from = i
+            while i < n && digit(path[i]) && i - from < 10 {
+                index = index * 10 + (path[i] - '0').to_u64()
+                i += 1
+            }
+            if i == from || i >= n || path[i] != ']' { return NONE }
+            i += 1
+        } else {
+            return NONE
+        }
+        if !v.is_container(at) { return NONE }
+        let object = v.type_of(at) == OBJECT
+        if object == (index != std.u64.MAX) { return NONE }
+        let k = at + 1
+        let end = v.skip[at].to_u64()
+        let seen: u64 = 0
+        let found = false
+        while k < end {
+            if object {
+                if key_is(d, v, k, name.view_of()) {
+                    found = true
+                    break
+                }
+            } else if v.is_place(k, seen, index) {
+                found = true
+                break
+            }
+            seen += 1
+            k = v.skip[k].to_u64()
+        }
+        if !found { return NONE }
+        at = k
+    }
+    at.to_u32()
+}
+
+priv fn key_is(d: [u8], v: Values, k: u64, name: [u8]) -> bool {
+    let a = v.key_a[k].to_u64() + 1
+    let b = v.key_b[k].to_u64() - 1
+    if (v.kind[k] & KEY_ESC) == 0 { return d[a..b].eq(name) }
+    let out = std.bytes.Bytes.new()
+    let _ = decode_string(d, a, b, mut out)
+    out.view_of().eq(name)
+}
+
+/// One copy of the sorting code for everybody: it is large.
+@inline(never)
+pub fn sort_pairs(mut pairs: Vec<(u64, u32)>) { pairs.sort_unstable_by { a, b => a.0.cmp(b.0).then(a.1.cmp(b.1)) } }
+
+/// Marks every member whose key already appeared in the same object. Answers how many there are.
+pub fn mark_duplicates(d: [u8], mut v: Values, c: Cards) -> u64 {
+    let total: u64 = 0
+    let seen: Vec<(u64, u32)> = []
+    for i in 0..c.len() {
+        let root = c.val[i].to_u64()
+        if v.type_of(root) != OBJECT || c.members[i] < 2 { continue }
+        seen.clear()
+        let k = root + 1
+        let end = v.skip[root].to_u64()
+        while k < end {
+            seen.push((key_hash(d, v, k), k.to_u32()))
+            k = v.skip[k].to_u64()
+        }
+        if seen.len() > 12 {
+            sort_pairs(mut seen)
+            // Different keys that share a hash, first of each. Almost always there is just one, so a
+            // key repeated many times is still compared only once a copy.
+            let firsts: Vec<u32> = []
+            for j in 0..seen.len() {
+                if j == 0 || seen[j].0 != seen[j - 1].0 { firsts.clear() }
+                let copy = for f in firsts {
+                    if same_key(d, v, f.to_u64(), seen[j].1.to_u64()) { break true }
+                } else { false }
+                if copy {
+                    v.kind[seen[j].1.to_u64()] |= DUP_KEY
+                    total += 1
+                } else {
+                    firsts.push(seen[j].1)
+                }
+            }
+        } else {
+            for j in 1..seen.len() {
+                for g in 0..j {
+                    if seen[g].0 == seen[j].0 && same_key(d, v, seen[g].1.to_u64(), seen[j].1.to_u64()) {
+                        v.kind[seen[j].1.to_u64()] |= DUP_KEY
+                        total += 1
+                        break
+                    }
+                }
+            }
+        }
+    }
+    total
+}
+
+@overflow(wrap)
+priv fn key_hash(d: [u8], v: Values, k: u64) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    let a = v.key_a[k].to_u64() + 1
+    let b = v.key_b[k].to_u64() - 1
+    if (v.kind[k] & KEY_ESC) == 0 {
+        for i in a..b { h = (h ^ d[i].to_u64()) * 0x100000001b3 }
+        return h
+    }
+    let out = std.bytes.Bytes.new()
+    let _ = decode_string(d, a, b, mut out)
+    for x in out.view_of() { h = (h ^ x.to_u64()) * 0x100000001b3 }
+    h
+}
+
+priv fn same_key(d: [u8], v: Values, i: u64, k: u64) -> bool {
+    let a = v.key_a[i].to_u64() + 1
+    let b = v.key_b[i].to_u64() - 1
+    if (v.kind[i] & KEY_ESC) == 0 { return key_is(d, v, k, d[a..b]) }
+    let out = std.bytes.Bytes.new()
+    let _ = decode_string(d, a, b, mut out)
+    key_is(d, v, k, out.view_of())
+}

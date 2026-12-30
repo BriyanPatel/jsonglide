@@ -1,0 +1,76 @@
+/// JSON Lines for the host. See `web/formats/json-lines.js` and `web/tools/lines.js`.
+namespace atlas.lines_calls
+
+/// The lines that cannot be read, from number `from` on, five numbers each: line, first byte, last
+/// byte, byte of the fault, and the
+/// first of these lines with the same fault. Answers how many.
+@export("atlas_lines_wrong")
+pub fn atlas_lines_wrong(h: u64, from: u32, mut out: [u32]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        let first = from.to_u64()
+        if first >= st.ln.wrong.len() { return 0 }
+        let n = std.num.min(st.ln.wrong.len() - first, out.len() / 5)
+        // The first line of each fault, so that every reason has to be told only once.
+        let known: Vec<u32> = []
+        for k in 0..first + n {
+            let w = st.ln.wrong[k]
+            let like = for f in known {
+                if st.ln.wrong[f.to_u64()].fault == w.fault { break f }
+            } else { k.to_u32() }
+            if like == k.to_u32() { known.push(like) }
+            if k < first { continue }
+            let i = k - first
+            out[i * 5] = w.line
+            out[i * 5 + 1] = w.from
+            out[i * 5 + 2] = w.to
+            out[i * 5 + 3] = w.at
+            out[i * 5 + 4] = like
+        }
+        n.to_u32()
+    } ?? 0
+}
+
+/// Why wrong line `i` cannot be read, in words.
+@export("atlas_lines_why")
+pub fn atlas_lines_why(h: u64, i: u32, mut out: [u8]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        if i.to_u64() >= st.ln.wrong.len() { return 0 }
+        let text: [u8] = st.ln.wrong[i.to_u64()].fault.line_message()
+        let n = std.num.min(text.len(), out.len())
+        for k in 0..n { out[k] = text[k] }
+        text.len().to_u32()
+    } ?? 0
+}
+
+/// What is on a line, in `info`: its value, and its number among the wrong lines, each -1 for none.
+/// Finding the value takes a walk over the lines before it, so it is left out when `value` is 0.
+@export("atlas_lines_at")
+pub fn atlas_lines_at(h: u64, line: u32, value: u32, mut info: [f64]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        let i = st.ln.wrong_at(line)
+        info[1] = if i == atlas.NONE { -1.0 } else { i.to_f64() }
+        info[0] = -1.0
+        if value == 0 { return 1 }
+        let k: u64 = 1
+        for at in st.c.lines {
+            if at == line { info[0] = k.to_f64() }
+            if at >= line { break }
+            k = st.v.skip[k].to_u64()
+        }
+        1
+    } ?? 0
+}
+
+/// Writes items into the outbox: `what` 0 as lines, 1 as the inside of a list. `from` is a value, 0 at
+/// the start. Answers the length, and in `info` the next value.
+@export("atlas_lines_write")
+pub fn atlas_lines_write(h: u64, what: u32, from: u32, budget: u32, mut info: [f64]) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        if !st.ready { return 0 }
+        let b = std.bytes.Bytes.new()
+        info[0] = st.write_items(what == 0, from.to_u64(), budget.to_u64(), mut b).to_f64()
+        let n = b.len().to_u32()
+        st.outbox = b.into_vec()
+        n
+    } ?? 0
+}

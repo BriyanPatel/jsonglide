@@ -1,0 +1,27 @@
+{
+  "name": "jsonglide-site",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "take-app": "node scripts/prepare.mjs --take && node scripts/numbers.mjs --write && node scripts/pictures.mjs && node scripts/feature-pictures.mjs && npm run build",
+    "dev": "node scripts/prepare.mjs && vite --host 127.0.0.1",
+    "build": "node scripts/prepare.mjs && node scripts/numbers.mjs && vite build",
+    "build:release": "node scripts/prepare.mjs && node scripts/numbers.mjs --final && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "film": "node scripts/film.mjs",
+    "check:types": "tsc --noEmit",
+    "check:numbers": "node scripts/numbers.mjs --final",
+    "check:page": "node scripts/check.mjs",
+    "check:google": "node scripts/check-google.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

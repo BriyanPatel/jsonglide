@@ -1,0 +1,199 @@
+namespace atlas
+
+priv fn open(s: str) -> State {
+    let st = State.new()
+    st.cam.calm = true
+    st.read(s, true)
+    while st.read_on(64, 0.0) < 2.0 {}
+    st
+}
+
+priv fn text_of(st: State) -> str { std.text.from_utf8_slice(st.src) ?? "not utf8" }
+
+/// The model after an edit must be the one a fresh read gives.
+priv fn check_model(st: State) {
+    let p = Parser.new()
+    let v = Values.new()
+    p.begin(st.src)
+    while !p.step(st.src, mut v, 1000) {}
+    assert p.fault == .None
+    let c = Cards.build(st.src, v)
+    let _ = mark_duplicates(st.src, mut v, c)
+    assert v.kind == st.v.kind && v.val_a == st.v.val_a && v.val_b == st.v.val_b
+    assert v.key_a == st.v.key_a && v.key_b == st.v.key_b && v.skip == st.v.skip && v.up == st.v.up
+    assert c.val == st.c.val && c.w == st.c.w && c.h == st.c.h && c.hint == st.c.hint
+}
+
+const DOC: str = r#"{"id":12345678901234567890,"a":[1,{"b":"x","c":true}],"id":"é","z":{}}"#
+
+test "editing one value leaves every other byte alone" {
+    let st = open(DOC)
+    assert st.edit(5, "\"a much longer \\u00e9 text\"", 0.0) == .None
+    assert text_of(st) == r#"{"id":12345678901234567890,"a":[1,{"b":"a much longer \u00e9 text","c":true}],"id":"é","z":{}}"#
+    check_model(st)
+    assert st.edit(3, "null", 0.0) == .None
+    check_model(st)
+    assert st.edit(5, "7", 0.0) == .None
+    check_model(st)
+    assert st.edit(6, "-0.10e+5", 0.0) == .None
+    check_model(st)
+    for _i in 0..4u64 {
+        assert st.step_back(false, 0.0) == 1
+        check_model(st)
+    }
+    assert text_of(st) == DOC && st.step_back(false, 0.0) == 0
+    for _i in 0..4u64 { assert st.step_back(true, 0.0) == 1 }
+    check_model(st)
+    assert text_of(st) == r#"{"id":12345678901234567890,"a":[null,{"b":7,"c":-0.10e+5}],"id":"é","z":{}}"#
+}
+
+test "an edit that is not one simple value is refused and changes nothing" {
+    let st = open(DOC)
+    for bad in ["", "x", "1 ", " 1", "1,2", "{}", "[1]", "\"a", "\"a\"b", "01", "'a'", "tru"] {
+        assert st.edit(3, bad, 0.0) != .None
+    }
+    assert st.edit(2, "1", 0.0) != .None
+    assert st.edit(99, "1", 0.0) != .None
+    assert text_of(st) == DOC
+}
+
+test "typing in the text keeps folds, selection and history" {
+    let st = open(r#"{"a":{"x":1},"b":{"y":{"z":2}},"c":{"w":3}}"#)
+    st.toggle(2, 0.0)
+    st.sel = 5
+    let t1 = r#"{"a":{"x":1,"new":{"q":[5]}},"b":{"y":{"z":2}},"c":{"w":3}}"#
+    st.retype(t1, 0.0)
+    assert st.read_on(std.u32.MAX.to_u64(), 0.0) == 2.0
+    check_model(st)
+    // Card b was 2 and is now 4, still folded; the selected value moved by three places too.
+    assert st.c.has(4, FOLDED) && !st.c.has(2, FOLDED) && st.sel == 8
+    let t2 = r#"{"a":{"x":1,"new":{"q":[5]}},"b":{"y":{"z":2}},"c":{"w":3}"#
+    st.retype(t2, 5000.0)
+    assert st.read_on(std.u32.MAX.to_u64(), 5000.0) == 3.0
+    assert st.broken && st.fault == .Unclosed && st.ready && text_of(st) == t1
+    assert st.step_back(false, 0.0) == 2 && st.read_on(std.u32.MAX.to_u64(), 0.0) == 2.0
+    assert !st.broken && text_of(st) == t1
+    assert st.step_back(false, 0.0) == 2 && st.read_on(std.u32.MAX.to_u64(), 0.0) == 2.0
+    assert text_of(st) == r#"{"a":{"x":1},"b":{"y":{"z":2}},"c":{"w":3}}"#
+    assert st.c.has(2, FOLDED)
+}
+
+test "single keystrokes become one undo step" {
+    let st = open("[1]")
+    for t in ["[12]", "[123]", "[1234]"] {
+        st.retype(t, 100.0)
+        assert st.read_on(1000, 100.0) == 2.0
+    }
+    assert st.undo.len() == 1
+    let _ = st.step_back(false, 0.0)
+    assert st.read_on(1000, 0.0) == 2.0 && text_of(st) == "[1]"
+}
+
+test "keys walk the map and always land on something visible" {
+    let st = open(r#"{"a":1,"b":[{"c":2},{"d":3}],"e":{"f":4}}"#)
+    let steps: [u32; 14] = [1, 1, 1, 3, 3, 1, 1, 1, 2, 2, 1, 1, 0, 0]
+    for d in steps {
+        st.walk(d, 0.0)
+        assert st.sel != NONE
+        let (card, _r) = st.c.place_of(st.v, st.sel.to_u64())
+        assert !st.c.has(card, HIDDEN)
+    }
+    // Turning into a folded card opens it first.
+    st.sel = st.c.val[1]
+    st.toggle(1, 0.0)
+    st.walk(3, 0.0)
+    assert !st.c.has(1, FOLDED) && st.sel == st.c.val[1]
+}
+
+test "folding moves the selection out of what it hides, and revealing opens it again" {
+    let st = open(r#"{"a":{"b":{"c":[1,2,3]}}}"#)
+    st.sel = 5
+    st.toggle(0, 0.0)
+    assert st.sel == 0 && st.c.shown == 1
+    st.reveal(5, true, 0.0)
+    assert st.c.shown == st.c.len()
+}
+
+test "probing finds rows, heads and knobs" {
+    let st = open(r#"{"a":1,"b":[7,8]}"#)
+    st.cam.x = 0.0
+    st.cam.y = 0.0
+    st.cam.z = 1.0
+    let cx = st.cam.vw * 0.5
+    let cy = st.cam.vh * 0.5
+    let head = st.probe(cx + 10.0, cy + 10.0)
+    assert head.part == 1 && head.value == 0
+    let row = st.probe(cx + 10.0, cy + HEAD + ROW + 3.0)
+    assert row.part == 2 && row.value == 2
+    let knob = st.probe(cx + st.c.w[0], cy + PORT_Y)
+    assert knob.part == 3
+    let item = st.probe(cx + st.c.x[1] + 20.0, cy + st.c.y[1] + HEAD + ROW * 1.5)
+    assert item.part == 2 && item.value == 4
+    assert st.probe(cx - 60.0, cy).part == 0
+}
+
+test "an edit that takes a card's name away gives it the next best one" {
+    let st = open(r#"[{"id":7,"name":"Ada"},{"name":"Eve","id":null}]"#)
+    for change in [(3u64, "null"), (5u64, "null"), (6u64, "12"), (3u64, "\"Bo\"")] {
+        assert st.edit(change.0, change.1, 0.0) == .None
+        check_model(st)
+    }
+}
+
+test "a change while a text is still being read starts from that text" {
+    let st = open("[1,2,3]")
+    st.retype("[10,20,30]", 0.0)
+    assert st.reading
+    assert st.edit(2, "7", 0.0) == .None && text_of(st) == "[10,7,30]"
+    check_model(st)
+    st.retype("[10,7,30,40]", 5000.0)
+    assert st.reading && st.step_back(false, 5000.0) == 2
+    while st.read_on(1, 5000.0) < 2.0 {}
+    assert text_of(st) == "[10,7,30]"
+    // With nothing left to read, reading on changes nothing.
+    assert st.read_on(1, 5000.0) == 2.0 && text_of(st) == "[10,7,30]"
+}
+
+test "the text can change while a fold is still moving" {
+    let a = r#"{"a":{"b":{"c":[1,2,3]},"d":{"e":[4]}},"f":{"g":[5]}}"#
+    let b = r#"{"a":{"b":{"c":[1,2,3]},"d":{"e":[4]}},"n":{"o":{"p":[6]}},"f":{"g":[5]}}"#
+    let st = open(a)
+    st.cam.calm = false
+    let boxes: Vec<f32> = Vec.from_fn<f32>(8000) { _k => 0.0 }
+    let words: [f32; 8000] = [0.0; 8000]
+    for i in 0..st.c.len() {
+        if !st.c.has_kids(i) { continue }
+        let t = i.to_f64() * 10000.0
+        st.toggle(i, t)
+        let _ = st.draw(t + 40.0, mut boxes, mut words)
+        st.retype(b, t + 50.0)
+        while st.read_on(64, t + 50.0) < 2.0 {}
+        let _ = st.draw(t + 90.0, mut boxes, mut words)
+        st.toggle(i, t + 100.0)
+        let _ = st.step_back(false, t + 110.0)
+        while st.read_on(64, t + 110.0) < 2.0 {}
+        let _ = st.draw(t + 150.0, mut boxes, mut words)
+        assert text_of(st) == a
+        check_model(st)
+    }
+}
+
+test "a value is brought clear of a panel at the bottom" {
+    let st = open(r#"{"a":1,"b":[7,8],"c":[9]}"#)
+    st.cam.vw = 390.0
+    st.cam.vh = 640.0
+    st.cam.z = 1.0
+    st.cam.cover_low = 240.0
+    for far in [true, false] {
+        for value in 0..st.v.len() {
+            // From a place where the value lies under the panel.
+            let (x, y, _c) = st.spot(value)
+            st.cam.x = x
+            st.cam.y = y - 300.0
+            st.reveal(value, far, 0.0)
+            let (_x, now_y, _k) = st.spot(value)
+            let on_screen = (now_y - st.cam.y) * st.cam.z + st.cam.vh * 0.5
+            assert on_screen > 0.0 && on_screen < 400.0
+        }
+    }
+}

@@ -1,0 +1,87 @@
+namespace atlas
+
+priv fn drawn(s: str, vw: f64, vh: f64) -> State {
+    let st = State.new()
+    st.cam.vw = vw
+    st.cam.vh = vh
+    st.cam.calm = true
+    st.read(s, true)
+    while st.read_on(4096, 0.0) < 2.0 {}
+    st
+}
+
+const SMALL: str = r#"{"a":[1,"x",true,null],"b":{"name":"é","n":-1.5e3},"c":"d"}"#
+
+test "colours of broken text match those of the same valid text" {
+    let st = drawn(SMALL, 800.0, 600.0)
+    let exact: [u32; 96] = [0; 96]
+    let rough: [u32; 96] = [0; 96]
+    let n = tokens(st.v, 0, st.src.len(), mut exact)
+    let m = rough_tokens(st.src, 0, st.src.len(), mut rough)
+    assert n == m && n > 30 && exact == rough
+}
+
+test "colouring survives any broken text" {
+    let out: [u32; 96] = [0; 96]
+    for s in ["", "\"", "\"\\", "{\"a", "{\"a\" : tru", "\"a\\\"b\": 1", "-", "\"a\n\"b\":2", "]]]]"] {
+        let d: [u8] = s
+        let n = rough_tokens(d, 0, d.len(), mut out)
+        let i: u64 = 0
+        let last: u32 = 0
+        while i < n {
+            assert out[i] >= last && out[i + 1] > out[i] && out[i + 1].to_u64() <= d.len()
+            last = out[i + 1]
+            i += 3
+        }
+    }
+    let d: [u8] = "{\n\"a\": tru, \"b\": 1"
+    assert rough_tokens(d, 2, d.len(), mut out) == 9
+    assert out[2] == 1 && out[5] == 1 && out[8] == 3
+}
+
+test "a frame stays inside the space it is given" {
+    let st = drawn(SMALL, 800.0, 600.0)
+    st.cam.z = 1.0
+    let text: [f32; 256] = [0.0; 256]
+    for room in [0u64, 8, 24, 80, 512] {
+        let boxes: Vec<f32> = Vec.from_fn<f32>(room + 8) { _k => -7.0 }
+        let p = st.draw(0.0, mut boxes[0..room], mut text)
+        assert p.boxes * 8 <= room && p.runs * 8 <= 256
+        for k in room..room + 8 { assert boxes[k] == -7.0 }
+    }
+}
+
+test "a map with more cards than fit is drawn coarser, not cut off" {
+    let s = std.bytes.Bytes.new()
+    s.push_str("[[]")
+    for _i in 0..4000u64 { s.push_str(",[1]") }
+    s.push_str("]")
+    let st = drawn(std.text.from_utf8_slice(s) ?? "", 800.0, 600.0)
+    st.sel = st.v.len().to_u32() - 1
+    let text: [f32; 256] = [0.0; 256]
+    let boxes: Vec<f32> = Vec.from_fn<f32>(8 * 1500) { _k => 0.0 }
+    let p = st.draw(0.0, mut boxes, mut text)
+    assert p.boxes < 1500 && st.coarse > 1.0
+    let shown = st.seen.len()
+    for d in st.dust { shown += st.ix.weight[d.to_u64()].to_u64() }
+    assert shown == st.c.len()
+    // The ring of the selection is drawn near the end.
+    let ring = false
+    for k in 0..p.boxes { if boxes[k * 8 + 5] == RING.to_f32() || boxes[k * 8 + 5] == PIN.to_f32() { ring = true } }
+    assert ring
+    // With room again, the very next frame is fine again.
+    let plenty: Vec<f32> = Vec.from_fn<f32>(8 * 60000) { _k => 0.0 }
+    let _ = st.draw(0.0, mut plenty, mut text)
+    assert st.coarse == 1.0 && st.seen.len() == st.c.len()
+}
+
+test "an SVG holds every card and escapes the text" {
+    let st = drawn(r#"{"<&>":"a<b>&\"c","list":[{"x":1},{"x":2}]}"#, 800.0, 600.0)
+    let out = std.bytes.Bytes.new()
+    assert st.svg("", mut out)
+    let s = std.text.from_utf8_slice(out) ?? ""
+    assert s.starts_with("<svg") && s.contains("&lt;&amp;&gt;") && !s.contains("<b>") && !s.contains("a<b")
+    let cards: u64 = 0
+    for part in s.split("class=\"c\"") { if part.len() > 0 { cards += 1 } }
+    assert cards == st.c.len() + 1
+}

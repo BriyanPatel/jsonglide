@@ -1,0 +1,15 @@
+<section class="part private" id="private" data-part="private">
+  <div class="wide">
+    <div class="lead">
+      <h2>The app is not allowed to send anything</h2>
+      <p>This is the policy inside the app. It tells the browser to refuse every connection, even to the server the page came from. The app keeps working with the network switched off.</p>
+      <div class="policy-try">
+        <div class="send"><button class="button plain" type="button" id="send">Try to send something</button><i class="try-line" aria-hidden="true"></i></div>
+        <p class="fine" id="sent" role="status">This opens an empty page with the same policy and asks it to contact this site.</p>
+      </div>
+    </div>
+    <x-lit class="policy turn" data-road-in="top 90% / none" data-road-out="bottom 40% / none">
+      <p class="policy-text" id="policy">{{policy}}</p>
+    </x-lit>
+  </div>
+</section>

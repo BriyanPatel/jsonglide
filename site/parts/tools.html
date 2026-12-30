@@ -1,0 +1,21 @@
+<!-- if: ways -->
+<section class="part tools" id="tools" data-part="tools">
+  <div class="wide">
+    <!-- if: terminal -->
+    <div class="terminal">
+      <div class="terminal-text"><h2>{{terminal.title}}</h2><p class="soft">{{terminal.text}}</p></div>
+      <x-lit class="command turn" data-road-in="top 46% / none" data-road-out="bottom 22% / none"><i aria-hidden="true">$</i><code>{{terminal.code}}</code><button class="chip" type="button" data-copy="{{terminal.code}}">Copy</button></x-lit>
+    </div>
+    <!-- /if -->
+    <!-- if: editor -->
+    <div class="editor">
+      <div class="editor-text"><h2>{{editor.title}}</h2><p class="soft">{{editor.text}} <a href="{{editor.href}}">{{editor.label}}</a></p></div>
+      <div class="book">
+        <x-lit class="leaf leaf-text" picture="editor" w="1956" h="1172" alt="{{editor.alt}}" data-road-in="top 60% / none"></x-lit>
+        <x-lit class="leaf leaf-map" picture="editor" w="1956" h="1172" alt="" data-road-out="bottom 50% / none"></x-lit>
+      </div>
+    </div>
+    <!-- /if -->
+  </div>
+</section>
+<!-- /if -->

@@ -1,0 +1,516 @@
+/// The differences as a JSON Patch (RFC 6902), and the proof of it: the patch is read like a file of
+/// somebody else and applied to the old document, which then must be the new one.
+namespace compare
+
+@derive(Copy)
+priv struct Step { a: u64, b: u64, at: u64, path: u64, kids: u64 }
+
+pub struct Patch {
+    pub out: std.bytes.Bytes
+    pub ops: u64
+    /// Objects written anew as a whole, because a repeated key in them has no address.
+    pub whole: u64
+    path: std.bytes.Bytes
+    stack: Vec<Step>
+    kids: Vec<u32>
+    begun: bool
+}
+
+pub fn Patch.new() -> Patch { Patch { out: std.bytes.Bytes.new(), ops: 0, whole: 0, path: std.bytes.Bytes.new(), stack: [], kids: [], begun: false } }
+
+/// Writes on for about `budget` bytes. Answers true at the end.
+pub fn Patch.step(mut p: Patch, old: Side, new: Side, seed: u64, budget: u64) -> bool {
+    if !p.begun {
+        p.begun = true
+        p.out.push_byte('[')
+        p.visit(old, new, 0, 0, 0, seed)
+        if p.stack.is_empty() { p.out.push_str("\n]\n") }
+    }
+    let stop = p.out.len() + budget
+    let steps: u64 = 0
+    while !p.stack.is_empty() {
+        if p.out.len() > stop || steps > budget { return false }
+        steps += 16
+        let top = p.stack.len() - 1
+        let f = p.stack[top]
+        if f.at < new.end(f.b) {
+            p.stack[top].at = new.end(f.at)
+            let a = new.mate[f.at]
+            if a == NONE || old.h[a.to_u64()] == new.h[f.at] { continue }
+            let before = p.path.len()
+            if new.type_of(f.b) == atlas.OBJECT { p.name(old, a.to_u64()) } else { p.number(p.place(f, a)) }
+            p.visit(old, new, a.to_u64(), f.at, before, seed)
+            if p.stack.len() == top + 1 { p.path.truncate(before) }
+            continue
+        }
+        if new.type_of(f.b) == atlas.OBJECT { p.keys(old, new, f) } else { p.items(old, new, f) }
+        p.path.truncate(f.path)
+        p.kids.truncate(f.kids)
+        p.stack.truncate(top)
+        if top == 0 { p.out.push_str("\n]\n") }
+    }
+    true
+}
+
+/// The position of an item in the old list.
+priv fn Patch.place(p: Patch, f: Step, a: u32) -> u64 {
+    let lo = f.kids
+    let hi = p.kids.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if p.kids[mid] < a { lo = mid + 1 } else { hi = mid }
+    }
+    lo - f.kids
+}
+
+priv fn Patch.visit(mut p: Patch, old: Side, new: Side, a: u64, b: u64, path: u64, seed: u64) {
+    if old.h[a] == new.h[b] { return }
+    let t = new.type_of(b)
+    let deep = t >= atlas.ARRAY && old.type_of(a) == t
+    let blind = deep && ((old.v.kind[a] | new.v.kind[b]) & REPEATS) != 0 && repeats_differ(old, new, a, b, seed)
+    if blind { p.whole += 1 }
+    if !deep || blind {
+        p.op("replace")
+        p.value(new, b)
+        return
+    }
+    p.stack.push(Step { a, b, at: b + 1, path, kids: p.kids.len() })
+    let k = a + 1
+    while k < old.end(a) {
+        p.kids.push(k.to_u32())
+        k = old.end(k)
+    }
+}
+
+priv fn many(k: Vec<(u64, u32)>, i: u64) -> bool { (i > 0 && k[i - 1].0 == k[i].0) || (i + 1 < k.len() && k[i + 1].0 == k[i].0) }
+
+/// Whether anything differs under a key that is there more than once.
+priv fn repeats_differ(old: Side, new: Side, a: u64, b: u64, seed: u64) -> bool {
+    let xs: Vec<u32> = []
+    let ys: Vec<u32> = []
+    old.members(a, mut xs)
+    new.members(b, mut ys)
+    let ka = by_name(old, xs, seed)
+    let kb = by_name(new, ys, seed)
+    for i in 0..ka.len() {
+        let x = xs[ka[i].1.to_u64()].to_u64()
+        let y = old.mate[x]
+        if many(ka, i) && (y == NONE || old.h[x] != new.h[y.to_u64()]) { return true }
+    }
+    for i in 0..kb.len() {
+        let y = ys[kb[i].1.to_u64()].to_u64()
+        let x = new.mate[y]
+        if many(kb, i) && (x == NONE || old.h[x.to_u64()] != new.h[y]) { return true }
+    }
+    false
+}
+
+priv fn Patch.op(mut p: Patch, what: str) {
+    p.out.push_str(if p.ops == 0 { "\n  {\"op\":\"" } else { ",\n  {\"op\":\"" })
+    p.out.push_str(what)
+    p.out.push_str("\",\"path\":\"")
+    p.out.push_bytes(p.path.view_of())
+    p.out.push_byte('"')
+    p.ops += 1
+}
+priv fn Patch.value(mut p: Patch, new: Side, b: u64) {
+    p.out.push_str(",\"value\":")
+    p.out.push_bytes(new.raw(b))
+    p.out.push_byte('}')
+}
+
+priv fn Patch.number(mut p: Patch, i: u64) {
+    p.path.push_byte('/')
+    p.path.push_u64(i)
+}
+
+/// A key as a step of a path. It stays in its escapes, but `/` and `~` mean something in a path.
+priv fn Patch.name(mut p: Patch, s: Side, i: u64) {
+    let raw = s.raw_key(i)
+    p.path.push_byte('/')
+    let q: u64 = 1
+    while q < raw.len() - 1 {
+        let c = raw[q]
+        let long: u64 = if c != '\\' { 1 } else if raw[q + 1] == 'u' { 6 } else { 2 }
+        let sign = c
+        if long == 2 { sign = if raw[q + 1] == '/' { '/' } else { 0 } }
+        if long == 6 { sign = atlas.next_scalar(raw, q).c.to_u8() * if atlas.next_scalar(raw, q).c < 128 { 1 } else { 0 } }
+        if sign == '/' { p.path.push_str("~1") } else if sign == '~' { p.path.push_str("~0") } else { p.path.push_bytes(raw[q..q + long]) }
+        q += long
+    }
+}
+
+priv fn Patch.keys(mut p: Patch, old: Side, new: Side, f: Step) {
+    let before = p.path.len()
+    for q in f.kids..p.kids.len() {
+        let x = p.kids[q].to_u64()
+        if old.mate[x] != NONE { continue }
+        p.name(old, x)
+        p.op("remove")
+        p.out.push_byte('}')
+        p.path.truncate(before)
+    }
+    let y = f.b + 1
+    while y < new.end(f.b) {
+        if new.mate[y] == NONE {
+            p.name(new, y)
+            p.op("add")
+            p.value(new, y)
+            p.path.truncate(before)
+        }
+        y = new.end(y)
+    }
+}
+
+/// How many of the numbers below `i` are in the tree.
+priv fn count_below(tree: Vec<u32>, i: u64) -> u64 {
+    let n: u64 = 0
+    let k = i
+    while k > 0 {
+        n += tree[k].to_u64()
+        k = k & (k - 1)
+    }
+    n
+}
+
+/// First what is gone, from the end, so that the places before it stay. Then from the start on
+/// what is new, and what stands at another place. As much as possible is left where it is.
+priv fn Patch.items(mut p: Patch, old: Side, new: Side, f: Step) {
+    let before = p.path.len()
+    let n = p.kids.len() - f.kids
+    let q = n
+    // The rank of each item among those that stay.
+    let rank = Vec.with_capacity<u32>(n)
+    let stay: u32 = 0
+    for i in 0..n {
+        rank.push(stay)
+        if old.mate[p.kids[f.kids + i].to_u64()] != NONE { stay += 1 }
+    }
+    while q > 0 {
+        q -= 1
+        if old.mate[p.kids[f.kids + q].to_u64()] != NONE { continue }
+        p.number(q)
+        p.op("remove")
+        p.out.push_byte('}')
+        p.path.truncate(before)
+    }
+    let kids: Vec<u32> = []
+    new.members(f.b, mut kids)
+    let pairs: Vec<(u32, u32)> = []
+    for j in 0..kids.len() {
+        let x = new.mate[kids[j].to_u64()]
+        if x != NONE { pairs.push((rank[p.place(f, x)], j.to_u32())) }
+    }
+    let still = longest(pairs)
+    let k = stay.to_u64()
+    // By rank: 1 for items that stay in place, and the place in the new list of the next such item.
+    let fixed = Vec.filled<u32>(k + 1, 0)
+    let next = Vec.filled<u32>(k + 1, kids.len().to_u32())
+    let movers = Vec.filled<u32>(k + 1, 0)
+    let place = Vec.filled<u32>(k + 1, NONE)
+    for i in 0..pairs.len() {
+        let r = pairs[i].0.to_u64()
+        if still[i] {
+            place[r] = pairs[i].1
+            continue
+        }
+        let at = r + 1
+        while at <= k {
+            movers[at] += 1
+            at += at & (~at + 1)
+        }
+    }
+    let r = k
+    while r > 0 {
+        r -= 1
+        next[r] = if place[r] != NONE { place[r] } else { next[r + 1] }
+    }
+    for i in 0..k { fixed[i + 1] = fixed[i] + if place[i] != NONE { 1 } else { 0 } }
+    let last: u64 = 0
+    let passed: u64 = 0
+    let at: u64 = 0
+    for j in 0..kids.len() {
+        let is_old = at < pairs.len() && pairs[at].1.to_u64() == j
+        if !is_old {
+            p.number(j + count_below(movers, last))
+            p.op("add")
+            p.value(new, kids[j].to_u64())
+            p.path.truncate(before)
+            continue
+        }
+        let r = pairs[at].0.to_u64()
+        let stands = still[at]
+        at += 1
+        if stands {
+            last = r
+            passed += 1
+            continue
+        }
+        let from = count_below(movers, r) + if next[r].to_u64() < j { next[r].to_u64() } else { j + fixed[r].to_u64() - passed }
+        let t = r + 1
+        while t <= k {
+            movers[t] -= 1
+            t += t & (~t + 1)
+        }
+        let to = j + count_below(movers, last)
+        if from == to { continue }
+        p.number(to)
+        p.op("move")
+        p.path.truncate(before)
+        p.number(from)
+        p.out.push_str(",\"from\":\"")
+        p.out.push_bytes(p.path.view_of())
+        p.out.push_str("\"}")
+        p.path.truncate(before)
+    }
+}
+
+// ---- the proof
+
+/// A list in pieces, so that putting something into a long one or taking it out moves little.
+priv struct Row { parts: Vec<Vec<u32>>, size: u64 }
+priv const PIECE: u64 = 1024
+
+priv fn Row.push(mut r: Row, x: u32) {
+    if r.size % PIECE == 0 { r.parts.push([]) }
+    r.parts[r.parts.len() - 1].push(x)
+    r.size += 1
+}
+
+/// The piece that holds place `i`, and the place in it. The end belongs to the last piece.
+priv fn Row.find(r: Row, i: u64) -> (u64, u64) {
+    let k: u64 = 0
+    let at = i
+    while k + 1 < r.parts.len() && at >= r.parts[k].len() {
+        at -= r.parts[k].len()
+        k += 1
+    }
+    (k, at)
+}
+
+priv fn Row.put(mut r: Row, i: u64, x: u32) {
+    if r.size == 0 {
+        r.parts.clear()
+        r.push(x)
+        return
+    }
+    let (k, at) = r.find(i)
+    let _ = r.parts[k].insert_copy(at, x) ?? ()
+    r.size += 1
+    if r.parts[k].len() < PIECE * 2 { return }
+    let tail = r.parts[k][PIECE..PIECE * 2].to_vec()
+    r.parts[k].truncate(PIECE)
+    r.parts.push(move tail)
+    let z = r.parts.len() - 1
+    while z > k + 1 {
+        r.parts.swap(z, z - 1)
+        z -= 1
+    }
+}
+
+priv fn Row.cut(mut r: Row, i: u64) {
+    let (k, at) = r.find(i)
+    let _ = r.parts[k].remove_copy(at) ?? 0
+    r.size -= 1
+}
+
+/// A list or an object that the patch went into. What is in it are values of the old document, and
+/// after those the values of the patch.
+priv struct Open { object: bool, list: Row, keys: Table }
+
+pub struct Proof {
+    /// The patch as it was read.
+    pub p: Side
+    pub wrong: bool
+    seed: u64
+    root: u32
+    open: Vec<Open>
+    slot: Vec<u32>
+    at: u64
+    begun: bool
+}
+
+pub fn Proof.new() -> Proof { Proof { p: Side.new(), wrong: false, seed: 0, root: 0, open: [], slot: [], at: 1, begun: false } }
+
+/// Applies some more operations. Answers true at the end, and `wrong` tells how it went.
+pub fn Proof.step(mut q: Proof, old: Side, new: Side, seed: u64, budget: u64) -> bool {
+    if !q.begun {
+        q.begun = true
+        q.seed = seed
+        q.slot = Vec.filled<u32>(old.v.len() + q.p.v.len(), NONE)
+    }
+    let n: u64 = 0
+    while q.at < q.p.v.len() && !q.wrong {
+        if n >= budget { return false }
+        n += 1
+        if !q.apply(old) { q.wrong = true }
+        q.at = q.p.end(q.at)
+    }
+    if q.wrong { return true }
+    // What was opened later lies deeper.
+    let sums = Vec.filled<u64>(q.open.len(), 0)
+    let i = q.open.len()
+    while i > 0 {
+        i -= 1
+        let sum: u64 = 0
+        if q.open[i].object {
+            for z in 0..q.open[i].keys.key.len() {
+                let node = if q.open[i].keys.has(z) { q.open[i].keys.at[z] } else { NONE }
+                if node != NONE { sum = sum.wrapping_add(in_object(q.open[i].keys.key[z], q.number_of(old, sums, node))) }
+            }
+        } else {
+            let k = q.open[i].list.parts.len()
+            while k > 0 {
+                k -= 1
+                let z = q.open[i].list.parts[k].len()
+                while z > 0 {
+                    z -= 1
+                    sum = in_list(sum, q.number_of(old, sums, q.open[i].list.parts[k][z]))
+                }
+            }
+        }
+        sums[i] = whole(q.open[i].object, sum, seed)
+    }
+    q.wrong = q.number_of(old, sums, q.root) != new.h[0]
+    true
+}
+
+priv fn Proof.number_of(q: Proof, old: Side, sums: Vec<u64>, node: u32) -> u64 {
+    let x = node.to_u64()
+    if q.slot[x] != NONE { sums[q.slot[x].to_u64()] } else if x < old.v.len() { old.h[x] } else { q.p.h[x - old.v.len()] }
+}
+
+priv fn Proof.member(q: Proof, name: [u8]) -> u32 {
+    let k = q.at + 1
+    while k < q.p.end(q.at) {
+        if q.p.raw_key(k).eq(name) { return k.to_u32() }
+        k = q.p.end(k)
+    }
+    NONE
+}
+
+/// Makes a value of a list or an object open to changes. Answers its place in `open`, or `NONE`.
+priv fn Proof.enter(mut q: Proof, old: Side, node: u32) -> u32 {
+    let x = node.to_u64()
+    if q.slot[x] != NONE { return q.slot[x] }
+    let base = old.v.len()
+    let kids: Vec<u32> = []
+    let t = if x < base { old.type_of(x) } else { q.p.type_of(x - base) }
+    if t < atlas.ARRAY { return NONE }
+    let o = Open { object: t == atlas.OBJECT, list: Row { parts: [], size: 0 }, keys: Table.new() }
+    if x < base { old.members(x, mut kids) } else { q.p.members(x - base, mut kids) }
+    if o.object { o.keys.start(kids.len()) }
+    for k in kids {
+        let me = if x < base { k } else { k + base.to_u32() }
+        if o.object { o.keys.add(if x < base { old.k[k.to_u64()] } else { q.p.k[k.to_u64()] }, me) } else { o.list.push(me) }
+    }
+    q.slot[x] = q.open.len().to_u32()
+    q.open.push(move o)
+    q.slot[x]
+}
+
+/// Goes along a path up to its last step. Answers where that leads, and the last step.
+priv fn Proof.walk(mut q: Proof, old: Side, path: u32) -> (u32, std.bytes.Bytes) {
+    let text = q.p.raw(path.to_u64()).to_vec()
+    let node = q.root
+    let step = std.bytes.Bytes.new()
+    let i: u64 = 2
+    if text[1] != '/' { return (NONE, step) }
+    loop {
+        step.clear()
+        while i < text.len() - 1 && text[i] != '/' {
+            if text[i] == '~' {
+                step.push_byte(if text[i + 1] == '1' { '/' } else { '~' })
+                i += 2
+            } else {
+                step.push_byte(text[i])
+                i += 1
+            }
+        }
+        let at = q.enter(old, node)
+        if at == NONE || i >= text.len() - 1 { return (at, step) }
+        i += 1
+        let next = q.look(at.to_u64(), step.view_of())
+        if next == NONE { return (NONE, step) }
+        node = next
+    }
+}
+
+priv fn place_of(step: [u8]) -> u64 {
+    let n: u64 = 0
+    if step.len() == 0 || step.len() > 10 { return NONE.to_u64() }
+    for c in step {
+        if c < '0' || c > '9' { return NONE.to_u64() }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    n
+}
+
+priv fn Proof.look(q: Proof, at: u64, step: [u8]) -> u32 {
+    if q.open[at].object {
+        let i = q.open[at].keys.find(step_number(step, q.seed))
+        if q.open[at].keys.has(i) { q.open[at].keys.at[i] } else { NONE }
+    } else {
+        let i = place_of(step)
+        if i >= q.open[at].list.size { return NONE }
+        let (k, z) = q.open[at].list.find(i)
+        q.open[at].list.parts[k][z]
+    }
+}
+
+priv fn step_number(step: [u8], seed: u64) -> u64 {
+    let esc = false
+    for c in step { if c == '\\' { esc = true } }
+    key_number(step, esc, seed)
+}
+
+/// Takes what is at the end of a path out of its place.
+priv fn Proof.cut(mut q: Proof, at: u64, step: [u8]) -> u32 {
+    let x = q.look(at, step)
+    if x == NONE { return NONE }
+    if q.open[at].object { q.open[at].keys.add(step_number(step, q.seed), NONE) } else { q.open[at].list.cut(place_of(step)) }
+    x
+}
+
+priv fn Proof.join(mut q: Proof, at: u64, step: [u8], node: u32) -> bool {
+    if q.open[at].object {
+        q.open[at].keys.add(step_number(step, q.seed), node)
+        return true
+    }
+    let i = place_of(step)
+    if i > q.open[at].list.size { return false }
+    q.open[at].list.put(i, node)
+    true
+}
+
+priv fn Proof.apply(mut q: Proof, old: Side) -> bool {
+    let op = q.member("\"op\"")
+    let path = q.member("\"path\"")
+    let value = q.member("\"value\"")
+    let from = q.member("\"from\"")
+    if op == NONE || path == NONE { return false }
+    let what = q.p.raw(op.to_u64()).to_vec()
+    let is_move = what.view_of().eq("\"move\"")
+    let node = if value == NONE { NONE } else { value + old.v.len().to_u32() }
+    if q.p.raw(path.to_u64()).len() == 2 {
+        if !what.view_of().eq("\"replace\"") || node == NONE { return false }
+        q.root = node
+        return true
+    }
+    if is_move {
+        if from == NONE { return false }
+        let (at, step) = q.walk(old, from)
+        if at == NONE { return false }
+        node = q.cut(at.to_u64(), step.view_of())
+    }
+    let (at, step) = q.walk(old, path)
+    if at == NONE { return false }
+    if what.view_of().eq("\"remove\"") { return q.cut(at.to_u64(), step.view_of()) != NONE }
+    if node == NONE { return false }
+    if what.view_of().eq("\"replace\"") {
+        if q.cut(at.to_u64(), step.view_of()) == NONE { return false }
+    } else if !is_move && !what.view_of().eq("\"add\"") {
+        return false
+    }
+    q.join(at.to_u64(), step.view_of(), node)
+}

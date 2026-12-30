@@ -1,0 +1,17 @@
+/* The words make room once more: the file on the left, its map in the middle, one card of it in front. */
+.close { --from: var(--top); --to: var(--low); overflow: clip; padding-block: clamp(90px, 9vw, 150px) clamp(80px, 8vw, 130px); }
+.close-line { --e: var(--h); position: relative; }
+.close-line h2 { position: relative; z-index: 4; display: flex; justify-content: center; align-items: center; font-size: var(--h); line-height: 1; white-space: nowrap; pointer-events: none; } .close-line i { flex: none; width: 12.6em; height: 9em; }
+.close-line .lit { position: absolute; }
+.close-map { left: 50%; top: 50%; width: calc(var(--e) * 11); translate: calc(-50% - .1 * var(--e)) -54%; --rx: 27deg; --ry: 13deg; --rz: -5deg; --lean: -.3; --t: 30px; --far: 2.3; --r: 16px; }
+.close-card { left: 50%; top: 50%; width: calc(var(--e) * 4.4); translate: calc(.6 * var(--e)) calc(-1.1 * var(--e)); --rx: 14deg; --ry: 13deg; --rz: -2.5deg; --lean: -.3; --t: 22px; --far: 2.2; }
+.close-file { left: 50%; top: 50%; width: calc(var(--e) * 4.3); translate: calc(-11.4 * var(--e)) calc(-4.1 * var(--e)); --rx: 16deg; --ry: -10deg; --rz: 1.5deg; --lean: .3; --t: 15px; --r: 10px; }
+.close-near { left: 50%; top: 50%; width: calc(var(--e) * 6.4); translate: calc(8.6 * var(--e)) calc(2.5 * var(--e)); --rx: 14deg; --ry: 14deg; --rz: -4deg; --lean: -.3; --t: 24px; --far: 1.6; --blur: 8px; }
+/* The shadows end before the footer begins. */
+.close > .wide::after { content: ""; position: absolute; z-index: 3; inset: auto -50vw calc(-1 * clamp(80px, 8vw, 130px)); height: 200px; background: linear-gradient(transparent, var(--low) 92%); pointer-events: none; }
+.close .row { position: relative; z-index: 4; justify-content: center; margin-top: 26px; }
+@media (max-width: 900px) {
+  .close-line h2, .close-line h2 span { display: block; } .close-line i { display: block; height: 7.4em; width: auto; } .close-line { --e: min(var(--h), 13vw); }
+  .close-map { width: calc(var(--e) * 8.6); translate: -46% -58%; --rx: 22deg; --ry: 9deg; --t: 18px; } .close-card { width: calc(var(--e) * 3.9); translate: calc(-.5 * var(--e)) calc(-1.7 * var(--e)); --t: 15px; } .close-file, .close-near { display: none; }
+  .close .row { justify-content: flex-start; margin-top: 32px; }
+}

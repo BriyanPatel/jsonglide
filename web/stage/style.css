@@ -1,0 +1,17 @@
+.field { position: relative; }
+.field > div { position: absolute; top: 0; left: 0; }
+.stage :is(.sign, .pin) { display: inline-block; vertical-align: -3px; }
+.stage .sign.inner { scale: 0.7; opacity: 0.85; }
+.stage .pin { width: 9px; height: 9px; margin: 0 3px; border-radius: 50%; background: var(--pin); vertical-align: 0; }
+:root { --hit: rgba(232, 170, 30, 0.24); --hit-now: rgba(232, 170, 30, 0.62); --pin: #d99a13; --chosen: rgba(176, 28, 102, 0.13); }
+:root[data-theme="dark"] { --hit: rgba(240, 190, 70, 0.2); --hit-now: rgba(240, 190, 70, 0.46); --pin: #f0be46; --chosen: rgba(255, 120, 180, 0.19); }
+.stage [data-mark="added"]:not(.sign) { --tint: var(--added); } .stage [data-mark="removed"]:not(.sign) { --tint: var(--removed); } .stage [data-mark="changed"]:not(.sign) { --tint: var(--changed); } .stage [data-mark="attention"]:not(.sign) { --tint: var(--attention); }
+.stage [data-mark]:not(.sign) { background-color: color-mix(in srgb, var(--tint) 17%, transparent); }
+.stage [data-hit] { background-color: var(--hit); } .stage [data-hit="now"] { background-color: var(--hit-now); }
+.stage .t0 { color: var(--none); } .stage :is(.t1, .t2) { color: var(--bool); } .stage .t3 { color: var(--number); } .stage .t4 { color: var(--text); } .stage :is(.t5, .t6) { color: var(--ink-3); }
+.kit-menu { max-height: min(420px, calc(100dvh - 24px)); max-width: min(460px, calc(100vw - 16px)); overflow: hidden auto; }
+.kit-menu button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .kit-menu small { flex: none; }
+.kit-menu [aria-checked="true"] { background: var(--accent-soft); }
+.kit-menu button:disabled { opacity: 0.45; }
+.stage-none { max-width: 480px; padding: 32px 28px; display: grid; gap: 8px; color: var(--ink-2); } .stage-none strong { font-size: 16px; font-weight: 600; color: var(--ink); } .stage-none p { text-wrap: pretty; } .stage-none div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .stage-none button:not(.strong) { box-shadow: inset 0 0 0 1px var(--line); }
+@media (pointer: coarse) { .kit-menu button { min-height: 44px; } }

@@ -1,0 +1,203 @@
+/// Colours that a tool gives to values on the map, by meaning. Nothing is stored or drawn until a
+/// tool asks for it. Every meaning has a sign of its own as well, so colour is never the only clue.
+namespace atlas
+
+pub const ADDED: u8 = 1
+pub const REMOVED: u8 = 2
+pub const CHANGED: u8 = 4
+pub const ATTENTION: u8 = 8
+
+/// Styles, four each in the order above: tint of a row, solid, outline. Then the sign on a solid one.
+pub const MARK_TINT: u32 = 32
+pub const MARK_SOLID: u32 = 36
+pub const MARK_LINE: u32 = 40
+pub const MARK_SIGN: u32 = 44
+
+pub struct Marks {
+    /// The meaning of each value, or 0. Empty while nothing is marked.
+    pub of: Vec<u8>
+    /// For each card, as bits: itself and its rows, everything below it, and the rows that only
+    /// come out with "more rows".
+    pub own: Vec<u8>
+    pub below: Vec<u8>
+    pub tail: Vec<u8>
+    /// For each box of the index: the cards in it that can be seen.
+    pub boxes: Vec<u8>
+}
+
+pub fn Marks.new() -> Marks { Marks { of: [], own: [], below: [], tail: [], boxes: [] } }
+
+@inline
+pub fn Marks.on(m: Marks) -> bool { !m.own.is_empty() }
+
+priv fn zeros(n: u64) -> Vec<u8> { Vec.from_fn<u8>(n) { _i => 0u8 } }
+
+/// Gives values a meaning. The last one given to a value counts. [[Marks.settle]] must follow.
+pub fn Marks.put(mut m: Marks, total: u64, values: [u32], meaning: u8) {
+    if m.of.len() != total { m.of = zeros(total) }
+    for v in values {
+        if v.to_u64() < total { m.of[v.to_u64()] = meaning }
+    }
+}
+
+/// Works out what each card has to show, in one pass over the values.
+pub fn Marks.settle(mut m: Marks, v: Values, c: Cards, ix: Index) {
+    if m.of.is_empty() { return }
+    let n = c.len()
+    m.own = zeros(n)
+    m.below = zeros(n)
+    m.tail = zeros(n)
+    m.own[0] = m.of[0]
+    let rows = Vec.from_fn<u32>(n) { _i => 0u32 }
+    for i in 1..v.len() {
+        let bit = m.of[i]
+        let me = c.of[i]
+        if me != NONE { m.own[me.to_u64()] |= bit }
+        if me != NONE && !v.has_key(i) { continue }
+        let p = c.of[v.up[i].to_u64()].to_u64()
+        m.own[p] |= bit
+        if rows[p].to_u64() >= ROW_CAP { m.tail[p] |= bit }
+        rows[p] += 1
+    }
+    let k = n
+    while k > 1 {
+        k -= 1
+        m.below[c.up[k].to_u64()] |= m.below[k] | m.own[k]
+    }
+    m.sift(c, ix)
+}
+
+/// What a card shows while it is too small for its rows. A folded one speaks for what it hides.
+@inline
+priv fn Marks.sum(m: Marks, c: Cards, i: u64) -> u8 { m.own[i] | if c.has(i, FOLDED) { m.below[i] } else { 0 } }
+
+/// Sums the cards up for the boxes of the index, after it was built anew.
+pub fn Marks.sift(mut m: Marks, c: Cards, ix: Index) {
+    let boxes = zeros(ix.boxes.len())
+    for i in 0..c.len() {
+        if !c.has(i, HIDDEN) { boxes[i / FAN] |= m.sum(c, i) }
+    }
+    for level in 1..ix.starts.len() {
+        for j in ix.starts[level - 1]..ix.starts[level] {
+            boxes[ix.starts[level] + (j - ix.starts[level - 1]) / FAN] |= boxes[j]
+        }
+    }
+    m.boxes = move boxes
+}
+
+/// The one meaning to show for several: attention first, and a mixture is a change.
+pub fn meaning(bits: u8) -> u32 {
+    if (bits & ATTENTION) != 0 { 3 } else if bits == ADDED { 0 } else if bits == REMOVED { 1 } else { 2 }
+}
+
+/// Marks are few, so their boxes are written by one function instead of a copy at every place.
+@inline(never)
+priv fn dab(mut out: [f32], mut p: Pen, x: f64, y: f64, w: f64, h: f64, r: f64, style: u32, a: f64, edge: f64) { put(mut out, mut p, x, y, w, h, r, style, a, edge) }
+
+/// Plus, minus, dot or exclamation mark, `size` device pixels high.
+@inline(never)
+priv fn sign(mut out: [f32], mut p: Pen, what: u32, cx: f64, cy: f64, size: f64, style: u32, a: f64) {
+    let t = std.f64.max(size * 0.24, 1.0)
+    let h = size * 0.5
+    if what < 2 { dab(mut out, mut p, cx - h, cy - t * 0.5, size, t, 0.0, style, a, 0.0) }
+    if what == 0 { dab(mut out, mut p, cx - t * 0.5, cy - h, t, size, 0.0, style, a, 0.0) }
+    if what == 2 { dab(mut out, mut p, cx - h * 0.62, cy - h * 0.62, size * 0.62, size * 0.62, size, style, a, 0.0) }
+    if what == 3 {
+        dab(mut out, mut p, cx - t * 0.5, cy - h, t, size * 0.6, 0.0, style, a, 0.0)
+        dab(mut out, mut p, cx - t * 0.5, cy + h - t, t, t, 0.0, style, a, 0.0)
+    }
+}
+
+@inline(never)
+priv fn badge(mut out: [f32], mut p: Pen, what: u32, cx: f64, cy: f64, r: f64, a: f64) {
+    dab(mut out, mut p, cx - r, cy - r, r * 2.0, r * 2.0, r, MARK_SOLID + what, a, 0.0)
+    sign(mut out, mut p, what, cx, cy, r * 1.15, MARK_SIGN, a)
+}
+
+/// A card or a run of cards seen from far away. Small ones differ by shape: a disc for added, a
+/// square outline for removed, a square for changed, a ring for attention.
+@inline(never)
+priv fn far_mark(mut out: [f32], mut p: Pen, what: u32, b: Rect, least: f64, a: f64) {
+    let w = std.f64.max((b.x1 - b.x0) * p.s, least)
+    let h = std.f64.max((b.y1 - b.y0) * p.s, least)
+    let cx = p.x((b.x0 + b.x1) * 0.5)
+    let cy = p.y((b.y0 + b.y1) * 0.5)
+    let round = what == 0 || what == 3
+    let small = std.f64.min(w, h)
+    let radius = if round { std.f64.min(small * 0.5, least * 0.5) } else { 0.0 }
+    let line = what == 1 || what == 3
+    dab(mut out, mut p, cx - w * 0.5, cy - h * 0.5, w, h, radius, if line { MARK_LINE + what } else { MARK_SOLID + what }, a, if line { std.f64.max(1.0, least * 0.28) } else { 0.0 })
+    if small > least * 2.0 { sign(mut out, mut p, what, cx, cy, small * 0.55, if line { MARK_SOLID + what } else { MARK_SIGN }, a) }
+}
+
+pub fn State.mark_far(st: State, m: Motion, seen: Vec<u32>, dust: Vec<u32>, view: Rect, a: f64, least: f64, mut out: [f32], mut p: Pen) {
+    // The more there are, the smaller they get, or they would cover the map.
+    let n: u64 = 0
+    for d in dust { if st.marks.boxes[d.to_u64()] != 0 { n += 1 } }
+    for k in seen { if st.marks.sum(st.c, k.to_u64()) != 0 { n += 1 } }
+    let size = least * if n > 20000 { 0.4 } else if n > 2000 { 0.65 } else { 1.0 }
+    for d in dust {
+        let bits = st.marks.boxes[d.to_u64()]
+        if bits != 0 { far_mark(mut out, mut p, meaning(bits), st.ix.boxes[d.to_u64()], size, a) }
+    }
+    for k in seen {
+        let i = k.to_u64()
+        let bits = st.marks.sum(st.c, i)
+        if bits == 0 { continue }
+        let x = m.x(st.c, i)
+        let y = m.y(st.c, i)
+        let r = Rect { x0: x, y0: y, x1: x + st.c.w[i], y1: y + st.c.h[i] }
+        if r.meets(view) { far_mark(mut out, mut p, meaning(bits), r, size, a * m.alpha(st.c, i)) }
+    }
+}
+
+/// Draws the marks of a frame over its cards and under its letters.
+pub fn State.mark_up(st: State, seen: Vec<u32>, dust: Vec<u32>, view: Rect, far: f64, mut out: [f32], mut p: Pen) {
+    if far > 0.0 { st.mark_far(st.m, seen, dust, view, far, 7.0 * st.cam.dpr, mut out, mut p) }
+    if far >= 1.0 { return }
+    let d = st.cam.dpr
+    for k in seen {
+        let i = k.to_u64()
+        if st.marks.sum(st.c, i) == 0 { continue }
+        let x = st.m.x(st.c, i)
+        let y = st.m.y(st.c, i)
+        if !(Rect { x0: x - 12.0, y0: y - 12.0, x1: x + st.c.w[i] + 34.0, y1: y + st.c.h[i] }).meets(view) { continue }
+        let a = st.m.alpha(st.c, i) * (1.0 - far)
+        if st.marks.own[i] != 0 { st.mark_rows(i, x, y, view, a, mut out, mut p) }
+        let me = if st.c.has(i, GROUP) { 0u8 } else { st.marks.of[st.c.val[i].to_u64()] }
+        let r = std.f64.max(8.0 * p.s, 5.0 * d)
+        if me != 0 {
+            let gap = 3.0 * d
+            dab(mut out, mut p, p.x(x) - gap, p.y(y) - gap, st.c.w[i] * p.s + gap * 2.0, st.c.h[i] * p.s + gap * 2.0, 7.0 * p.s + gap, MARK_LINE + meaning(me), a, 2.0 * d)
+        }
+        // Rows too small for a sign share the one of their card.
+        let shown = if me == 0 && p.s <= 0.3 * d { st.marks.own[i] } else { me }
+        if shown != 0 { badge(mut out, mut p, meaning(shown), p.x(x), p.y(y), r, a) }
+        if st.c.has(i, FOLDED) && st.marks.below[i] != 0 { badge(mut out, mut p, meaning(st.marks.below[i]), p.x(x + st.c.w[i] + 11.0) + r, p.y(y + PORT_Y), r, a) }
+    }
+}
+
+priv fn State.mark_rows(st: State, i: u64, x: f64, y: f64, view: Rect, a: f64, mut out: [f32], mut p: Pen) {
+    let root = st.c.val[i].to_u64()
+    let rows = st.c.open_rows(i)
+    let top = y + HEAD + 3.0
+    let r: u64 = if view.y0 > top { ((view.y0 - top) / ROW).floor().to_u64() } else { 0 }
+    if r < rows && top < view.y1 {
+        let object = st.v.type_of(root) == OBJECT
+        let stop = st.v.skip[root].to_u64()
+        let k = st.c.row_value(st.v, i, r)
+        while r < rows && top + r.to_f64() * ROW < view.y1 {
+            if st.marks.of[k] != 0 { st.mark_row(i, meaning(st.marks.of[k]), x, top + r.to_f64() * ROW, a, mut out, mut p) }
+            r += 1
+            k = st.c.next_row(st.v, object, k, stop)
+        }
+    }
+    if st.marks.tail[i] != 0 && st.c.has_more(i) { st.mark_row(i, meaning(st.marks.tail[i]), x, top + rows.to_f64() * ROW, a, mut out, mut p) }
+}
+
+@inline(never)
+priv fn State.mark_row(st: State, i: u64, what: u32, x: f64, y: f64, a: f64, mut out: [f32], mut p: Pen) {
+    dab(mut out, mut p, p.x(x + 1.0), p.y(y), (st.c.w[i] - 2.0) * p.s, ROW * p.s, 0.0, MARK_TINT + what, a, 0.0)
+    dab(mut out, mut p, p.x(x + 1.0), p.y(y), std.f64.max(2.0 * p.s, 1.0), ROW * p.s, 0.0, MARK_SOLID + what, a, 0.0)
+    if p.s > 0.3 * st.cam.dpr { sign(mut out, mut p, what, p.x(x + 7.5), p.y(y + ROW * 0.5), 7.0 * p.s, MARK_SOLID + what, a) }
+}

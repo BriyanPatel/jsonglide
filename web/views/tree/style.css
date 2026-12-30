@@ -1,0 +1,12 @@
+.tree { --step: 18px; position: absolute; inset: 0; overflow: hidden auto; outline: none; user-select: none; -webkit-user-select: none; overscroll-behavior: contain; }
+:root:not([data-hand]) .tree:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.tree-row { display: flex; align-items: center; gap: 7px; width: 100%; height: 26px; padding: 0 12px 0 calc(6px + var(--deep) * var(--step)); font: 12.5px/26px var(--mono); white-space: nowrap; overflow: hidden; cursor: default;
+  background-image: repeating-linear-gradient(90deg, transparent 0 16px, var(--line) 16px 17px, transparent 17px 18px); background-size: calc(var(--deep) * var(--step)) 100%; background-repeat: no-repeat; background-origin: border-box; }
+.tree-row[aria-selected="true"] { background-color: var(--chosen); box-shadow: inset 2px 0 var(--accent); }
+@media (hover: hover) { .tree-row:not([aria-selected="true"], [data-hit], [data-mark]):hover { background-color: var(--press); } .turn:hover svg { stroke: var(--ink); } }
+.turn { flex: none; width: 20px; height: 100%; display: grid; place-items: center; margin-right: -5px; } .turn svg { width: 15px; height: 15px; fill: none; stroke: var(--ink-3); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform 120ms var(--out); }
+.tree-row[aria-expanded="true"] .turn svg { transform: rotate(90deg); }
+.tree-row .key { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-weight: 500; } .tree-row .key:not(.place)::after { content: ":"; color: var(--ink-3); } .tree-row .place { color: var(--ink-3); font-weight: 400; }
+.tree-row .value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.tree-row .again, .tree-row .far { flex: none; font: 11px/16px var(--sans); color: var(--ink-3); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+@media (pointer: coarse) { .tree { --step: 14px; } .tree-row { height: 44px; line-height: 44px; font-size: 13.5px; background-image: repeating-linear-gradient(90deg, transparent 0 12px, var(--line) 12px 13px, transparent 13px 14px); background-position-x: 4px; } .turn { width: 44px; margin: 0 -10px 0 -12px; } .turn svg { width: 18px; height: 18px; } }

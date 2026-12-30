@@ -1,0 +1,41 @@
+/* The ground comes out of the lower edge of the stage.
+   One instrument: a thick card with the time and three sizes. Behind it the map, out of focus and turned away until the visitor's own file is drawn on it. */
+.clock { --from: var(--low); --to: var(--top); overflow-x: clip; }
+.clock-top { display: grid; grid-template-columns: minmax(400px, 480px) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: clamp(40px, 4vw, 64px) 0; }
+.clock .lead { grid-area: 1 / 1; max-width: 420px; } .clock-card { grid-area: 2 / 1; align-self: start; z-index: 2; } .clock-stage { grid-area: 1 / 2 / 3 / 3; margin-left: -28px; }
+.clock-card { --rx: 9deg; --ry: 7deg; --rz: -1.4deg; --lean: -.18; --t: 18px; --r: 18px; --far: 1.25; }
+.clock-card .lit-face { padding: 24px 26px 22px; }
+.clock-read { display: grid; gap: 6px; } .clock-read span { font-size: 15px; color: var(--ink-2); }
+.clock-time { min-height: 1em; font-size: clamp(60px, 6.4vw, 96px); line-height: 1; font-weight: 500; letter-spacing: -.05em; margin-left: -.05em; white-space: nowrap; transition: color 300ms; }
+.clock:not([data-is=done], [data-is=opening], [data-is=closed]) .clock-time { color: color-mix(in srgb, var(--ink) 42%, var(--face)); }
+.clock-sizes { position: relative; display: flex; margin: 22px 0 16px; padding: 4px; border-radius: 12px; background: var(--face-2); box-shadow: inset 0 1px 3px rgb(var(--shade) / .3), inset 0 0 0 1px var(--thin); }
+.clock-sizes button { flex: 1; min-height: 46px; border-radius: 9px; font-size: 17px; font-weight: 550; letter-spacing: -.018em; white-space: nowrap; transition: background-color 180ms, box-shadow 180ms, opacity 180ms; }
+.clock-sizes button[aria-pressed="true"] { background: var(--face); box-shadow: 0 0 0 1px var(--thin), 0 2px 0 var(--edge-2), 0 6px 12px -4px rgb(var(--shade) / .5); }
+.clock-sizes button:disabled:not([aria-pressed="true"]) { opacity: .5; cursor: default; }
+@media (hover: hover) { .clock-sizes button:hover:not(:disabled, [aria-pressed="true"]) { background: var(--press); } }
+/* While the file is made, a line grows along the lower edge of the sizes. */
+.clock-sizes::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -8px; height: 2px; border-radius: 2px; background: var(--accent); transform: scaleX(var(--share, 0)); transform-origin: left; opacity: 0; transition: opacity 240ms; } .clock[data-is=making] .clock-sizes::after { opacity: 1; }
+#proof-said { min-height: 4.5em; }
+
+.clock-stage { --rx: 10deg; --ry: -17deg; --rz: 2.4deg; --lean: .3; --t: 18px; --far: 1.5; }
+.clock-stage .lit-body { translate: 5% 0; transition: transform 1000ms var(--settle), translate 1000ms var(--settle); }
+.clock-stage .map { height: clamp(480px, 66vh, 680px); background: var(--mid); cursor: default; }
+.clock-stage .still { filter: blur(5px); scale: 1.03; transition: filter 500ms, opacity 240ms; } .clock-stage .live { transition-duration: 140ms; }
+.clock-stage .zoom { left: auto; right: 14px; opacity: 0; visibility: hidden; transition: opacity 300ms, visibility 300ms; }
+/* It turns to the front when it is about to be used. */
+.clock:is([data-is=making], [data-is=opening], [data-is=done]) .clock-stage { --rx: 0deg; --ry: 0deg; --rz: 0deg; --lean: 0; } .clock:is([data-is=making], [data-is=opening], [data-is=done]) .clock-stage .lit-body { translate: 0 0; }
+.clock[data-is=done] .clock-stage :is(.map) { cursor: grab; } .clock[data-is=done] .clock-stage .map.dragging { cursor: grabbing; } .clock[data-is=done] .clock-stage .zoom { opacity: 1; visibility: visible; }
+.clock:is([data-is=opening], [data-is=done]) .clock-stage .still { opacity: 0; } .clock[data-is=done] .clock-stage .lit-face::after { opacity: .3; }
+.clock:not([data-is=done]) #proof-map { pointer-events: none; }
+
+.clock-more { margin-top: clamp(72px, 7vw, 112px); max-width: 760px; }
+.no-map .clock-card, html:not(.js) .clock-card { display: none; }
+/* The largest file is too much for most phones. */
+@media (pointer: coarse), (max-width: 680px) { .clock-sizes [data-proof="19"] { display: none; } }
+@media (max-width: 1000px) {
+  .clock-top { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .clock .lead, .clock-card, .clock-stage { grid-area: auto; }
+  .clock-card { max-width: 480px; --ry: 4deg; } .clock-card .lit-face { padding: 20px 20px 18px; }
+  .clock .lead { max-width: 560px; } #proof-said { min-height: 6em; } .clock-stage { margin: -84px 0 0; --ry: -9deg; --t: 14px; } .clock-stage .map { height: 380px; }
+  .clock-stage .lit-body { translate: 3% 0; }
+}
+@media (prefers-reduced-motion: reduce) { .clock-stage :is(.lit-body, .still, .live, .zoom) { transition: none; } }

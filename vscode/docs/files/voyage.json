@@ -1,0 +1,31 @@
+{
+  "voyage": "AT-0412",
+  "vessel": {
+    "name": "Meridian Hope",
+    "imo": 9412830017745120003,
+    "draught": 11.50,
+    "flag": "PT"
+  },
+  "route": [
+    { "port": "Lisbon", "leaves": "2026-03-04T06:30:00Z", "berth": 12 },
+    { "port": "Las Palmas", "leaves": "2026-03-07T18:00:00Z", "berth": 4 },
+    { "port": "Mindelo", "leaves": null, "berth": 1 }
+  ],
+  "cargo": [
+    {
+      "container": "MSKU 304921",
+      "holds": "coffee",
+      "tonnes": 18.250,
+      "cooled": false
+    },
+    {
+      "container": "TGHU 118043",
+      "holds": "vaccines",
+      "tonnes": 2.400,
+      "cooled": true,
+      "limits": { "from": 2, "to": 8, "unit": "°C" }
+    }
+  ],
+  "crew": { "officers": 7, "ratings": 14 },
+  "insured": true
+}

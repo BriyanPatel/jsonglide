@@ -1,0 +1,284 @@
+{
+  "about": "Every number and every claim that could age. index.html may only show a number through {{key}}. status: draft (blocks `npm run check:numbers`), final, checked (recomputed by scripts/numbers.mjs), live (measured in the visitor's browser).",
+  "numbers": {
+    "open1k_glide": {
+      "value": "0.29 s",
+      "status": "final",
+      "source": "docs/benchmarks.md, five rounds, 30 December 2026. Measured with the build of that morning, which read only JSON. Camera at rest, median 290 ms. The map is complete after 123 ms"
+    },
+    "fps_glide": {
+      "value": "60",
+      "status": "final",
+      "source": "docs/benchmarks.md, five rounds, 30 December 2026. Measured with the build of that morning, which read only JSON. Dragging the whole map, 1,000 nodes"
+    },
+    "open100k_glide": {
+      "value": "0.31 s",
+      "status": "final",
+      "source": "docs/benchmarks.md, five rounds, 30 December 2026. Measured with the build of that morning, which read only JSON. Camera at rest, median 307 ms"
+    },
+    "cards_1k": {
+      "value": "1,000",
+      "status": "final",
+      "source": "Five rounds on 30 December 2026, docs/benchmarks.md. Measured with the build of that morning, which read only JSON"
+    },
+    "cards_100k": {
+      "value": "100,000",
+      "status": "final",
+      "source": "Five rounds on 30 December 2026, docs/benchmarks.md. Measured with the build of that morning, which read only JSON"
+    },
+    "bench_machine": {
+      "value": "Measured in Chrome on an Apple M5 with 16 GB. The screen shows at most 60 frames a second.",
+      "status": "final",
+      "source": "Five rounds on 30 December 2026, docs/benchmarks.md. Measured with the build of that morning, which read only JSON"
+    },
+    "file_limit": {
+      "value": "400 MB",
+      "status": "checked",
+      "source": "A file of 401 MB is refused with this limit. Tried in the app at f0b8d0f, 30 December 2026"
+    },
+    "largest_file": {
+      "value": "392 MB",
+      "status": "final",
+      "source": "docs/benchmarks.md, five rounds, 30 December 2026. Measured with the build of that morning, which read only JSON"
+    },
+    "edit_limit": {
+      "value": "200 KB",
+      "status": "final",
+      "source": "README.md"
+    },
+    "loc_blood": {
+      "value": "8,170",
+      "status": "checked",
+      "source": "Counted in the app's source by scripts/prepare.mjs --take, without tests and without what others wrote",
+      "lines": 8170
+    },
+    "loc_js": {
+      "value": "12,137",
+      "status": "checked",
+      "source": "Counted in the app's source by scripts/prepare.mjs --take, without tests and without what others wrote",
+      "lines": 12137
+    },
+    "loc_page": {
+      "value": "899",
+      "status": "checked",
+      "source": "Counted in the app's source by scripts/prepare.mjs --take, without tests and without what others wrote",
+      "lines": 899
+    },
+    "app_size": {
+      "value": "1.8 MB",
+      "status": "checked",
+      "source": "dist/index.html of the app"
+    },
+    "sample_cards": {
+      "value": "53,980",
+      "status": "checked",
+      "source": "src/sample.js read by the core"
+    },
+    "sample_values": {
+      "value": "206,361",
+      "status": "checked",
+      "source": "src/sample.js read by the core"
+    },
+    "sample_size": {
+      "value": "6.0 MB",
+      "status": "checked",
+      "source": "src/sample.js"
+    },
+    "big_in": {
+      "value": "12345678901234567890",
+      "status": "checked",
+      "source": "web/samples.js, tricky values"
+    },
+    "big_out": {
+      "value": "12345678901234567000",
+      "status": "checked",
+      "source": "JSON.stringify(JSON.parse(x))"
+    },
+    "zero_in": {
+      "value": "1.500",
+      "status": "checked",
+      "source": "web/samples.js, tricky values"
+    },
+    "zero_out": {
+      "value": "1.5",
+      "status": "checked",
+      "source": "JSON.stringify(JSON.parse(x))"
+    },
+    "tiny_in": {
+      "value": "1.0E-400",
+      "status": "checked",
+      "source": "web/samples.js, tricky values"
+    },
+    "tiny_out": {
+      "value": "0",
+      "status": "checked",
+      "source": "JSON.stringify(JSON.parse(x))"
+    },
+    "esc_in": {
+      "value": "\"caf\\u00e9\"",
+      "status": "checked",
+      "source": "web/samples.js, tricky values"
+    },
+    "esc_out": {
+      "value": "\"café\"",
+      "status": "checked",
+      "source": "JSON.stringify(JSON.parse(x))"
+    },
+    "webgl": {
+      "value": "WebGL 2",
+      "status": "checked",
+      "source": "web/gpu.js"
+    },
+    "read_ms": {
+      "value": "live",
+      "status": "live",
+      "source": "Time the engine reports for reading lights.json in this browser"
+    },
+    "zoom": {
+      "value": "live",
+      "status": "live",
+      "source": "Zoom of the engine's camera"
+    },
+    "find_ms": {
+      "value": "live",
+      "status": "live",
+      "source": "From sending the search to the last result, in this browser"
+    },
+    "edit_bytes": {
+      "value": "live",
+      "status": "live",
+      "source": "The page saves the file from the engine before and after the edit and compares every byte"
+    },
+    "sample_lights": {
+      "value": "12,120",
+      "status": "checked",
+      "source": "src/sample.js, counted"
+    },
+    "largest_memory": {
+      "value": "2.6 GB",
+      "status": "final",
+      "source": "docs/benchmarks.md, five rounds, 30 December 2026. Measured with the build of that morning, which read only JSON. One look, all processes of Chrome"
+    },
+    "time_1k": {
+      "value": "0.12 s",
+      "status": "final",
+      "source": "docs/benchmarks.md, five rounds, 30 December 2026. Measured with the build of that morning, which read only JSON. Complete map, median 123 ms",
+      "seconds": 0.123
+    },
+    "time_100k": {
+      "value": "0.16 s",
+      "status": "final",
+      "source": "docs/benchmarks.md, five rounds, 30 December 2026. Measured with the build of that morning, which read only JSON. Complete map, median 157 ms",
+      "seconds": 0.157
+    },
+    "time_1m": {
+      "value": "0.47 s",
+      "status": "final",
+      "source": "docs/benchmarks.md, five rounds, 30 December 2026. Measured with the build of that morning, which read only JSON. Complete map, median 473 ms. File of 103 MB",
+      "seconds": 0.473
+    },
+    "time_all": {
+      "value": "1.5 s",
+      "status": "final",
+      "source": "docs/benchmarks.md, five rounds, 30 December 2026. Measured with the build of that morning, which read only JSON. Complete map, median 1.5 s, slowest run 1.7 s. File of 392 MB",
+      "seconds": 1.5
+    },
+    "cards_1m": {
+      "value": "1 million",
+      "status": "final",
+      "source": "docs/benchmarks.md, table of the largest files"
+    },
+    "cards_all": {
+      "value": "3.8 million",
+      "status": "final",
+      "source": "docs/benchmarks.md, table of the largest files"
+    },
+    "uploaded": {
+      "value": "0 bytes",
+      "status": "checked",
+      "source": "The app's policy says default-src 'none'. scripts/prepare.mjs stops the build if it does not"
+    },
+    "proof_s": {
+      "value": "108,000",
+      "status": "checked",
+      "source": "Two registers, counted by the core in scripts/numbers.mjs"
+    },
+    "proof_m": {
+      "value": "540,000",
+      "status": "checked",
+      "source": "Ten registers, counted by the core in scripts/numbers.mjs"
+    },
+    "proof_l": {
+      "value": "1 million",
+      "status": "checked",
+      "source": "Nineteen registers, counted by the core in scripts/numbers.mjs"
+    },
+    "svg_limit": {
+      "value": "20,000",
+      "status": "checked",
+      "source": "The app refuses the SVG of lights.json with this limit. Tried at f0b8d0f, 30 December 2026"
+    },
+    "compare_limit": {
+      "value": "200 MB",
+      "status": "checked",
+      "source": "Two files of 101 MB are refused with this limit. Tried in the app at f0b8d0f, 30 December 2026"
+    },
+    "jq_limit": {
+      "value": "150 MB",
+      "status": "checked",
+      "source": "A file of 151 MB is refused with this limit. Tried in the app at f0b8d0f, 30 December 2026"
+    },
+    "yaml_limit": {
+      "value": "100 MB",
+      "status": "checked",
+      "source": "A file of 101 MB is refused with this limit. Tried in the app at f0b8d0f, 30 December 2026"
+    },
+    "xml_limit": {
+      "value": "250 MB",
+      "status": "checked",
+      "source": "A file of 251 MB is refused with this limit. Tried in the app at f0b8d0f, 30 December 2026"
+    },
+    "node": {
+      "value": "Node 20",
+      "status": "checked",
+      "source": "package.json of the npm package"
+    }
+  },
+  "claims": {
+    "blood_age": {
+      "value": "Blood is young. Its own site calls it early pre-alpha.",
+      "status": "final",
+      "source": "https://blood-lang.org, read 30 December 2026"
+    },
+    "lead": {
+      "value": "Most of the speed comes from the design: a simple layout, drawing on the graphics card, and working outside the page’s own thread.",
+      "status": "final",
+      "source": "docs/benchmarks.md, \"Does Blood help\""
+    },
+    "browsers": {
+      "value": "It is tested in depth in Chromium, and for the main paths in Firefox and WebKit, the engine of Safari. The Safari app itself has not been tried yet.",
+      "status": "final",
+      "source": "docs/test-report.md"
+    },
+    "phones": {
+      "value": "Yes. The map can be dragged, pinched and tapped, and all tools are in the menu. It was tested in phone sizes on a computer, not on real phones yet.",
+      "status": "final",
+      "source": "README.md"
+    },
+    "fuzz": {
+      "value": "The parser agrees with JSON.parse on every file of the JSONTestSuite except one, which starts with a byte order mark. JSONGlide accepts that on purpose.",
+      "status": "final",
+      "source": "docs/test-report.md"
+    },
+    "fps_late": {
+      "value": "With 50,000 cards or more, 6 to 8% of the pictures come late when you drag the whole map.",
+      "status": "final",
+      "source": "docs/benchmarks.md, five rounds, 30 December 2026. Measured with the build of that morning, which read only JSON"
+    },
+    "blood_share": {
+      "value": "Blood itself makes reading and laying out large files about twice as fast as the same steps in JavaScript. For small files it makes no difference.",
+      "status": "final",
+      "source": "docs/benchmarks.md, \"Does Blood help\""
+    }
+  }
+}

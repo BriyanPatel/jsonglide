@@ -1,0 +1,4 @@
+.questions { --from: var(--top); --to: var(--top); padding-block: 40px 0; }
+.questions .wide { display: grid; grid-template-columns: minmax(200px, .8fr) minmax(0, 1.7fr); gap: 28px clamp(40px, 6vw, 110px); }
+.questions h2 { align-self: start; position: sticky; top: calc(var(--bar) + 40px); } .questions summary { min-height: 66px; } .questions .rows { margin-top: 2px; }
+@media (max-width: 900px) { .questions .wide { grid-template-columns: minmax(0, 1fr); } .questions h2 { position: static; } }

@@ -1,0 +1,488 @@
+{
+ "atlas": {
+  "files": 1,
+  "plain": 735667,
+  "gzip": 346722,
+  "brotli": 256084,
+  "editor": {
+   "files": 0,
+   "plain": 0,
+   "gzip": 0,
+   "brotli": 0
+  },
+  "outside": [],
+  "list": [
+   {
+    "path": "/",
+    "plain": 735667,
+    "gzip": 346722,
+    "brotli": 256084
+   }
+  ]
+ },
+ "crack": {
+  "files": 75,
+  "plain": 10269299,
+  "gzip": 3000046,
+  "brotli": 2363308,
+  "editor": {
+   "files": 15,
+   "plain": 4802048,
+   "gzip": 1286623,
+   "brotli": 1024386
+  },
+  "outside": [],
+  "list": [
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/editor.api-CalNCsUg.js",
+    "plain": 3669759,
+    "gzip": 945432,
+    "brotli": 737749
+   },
+   {
+    "path": "/_next/static/chunks/162c99f3.a244711e565b78f4.js",
+    "plain": 2126525,
+    "gzip": 676167,
+    "brotli": 479704
+   },
+   {
+    "path": "/_next/static/chunks/a4099722.5b35a1e85f4ea985.js",
+    "plain": 622454,
+    "gzip": 230298,
+    "brotli": 149375
+   },
+   {
+    "path": "/_next/static/media/37e1d48fe87dd79a-s.p.woff2",
+    "plain": 133748,
+    "gzip": 133748,
+    "brotli": 133748
+   },
+   {
+    "path": "/_next/static/chunks/2866.ad539fde32a4a45c.js",
+    "plain": 390894,
+    "gzip": 124879,
+    "brotli": 105560
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/assets/json.worker-DKiEKt88.js",
+    "plain": 383078,
+    "gzip": 113850,
+    "brotli": 93269
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/editor/editor.main.css",
+    "plain": 308989,
+    "gzip": 101166,
+    "brotli": 86931
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/assets/editor.worker-Be8ye1pW.js",
+    "plain": 251818,
+    "gzip": 76080,
+    "brotli": 62302
+   },
+   {
+    "path": "/_next/static/chunks/framework-1fead16b861a957f.js",
+    "plain": 218985,
+    "gzip": 68670,
+    "brotli": 58505
+   },
+   {
+    "path": "/_next/static/chunks/2397-44b6de08ca9f4785.js",
+    "plain": 202307,
+    "gzip": 62304,
+    "brotli": 53656
+   },
+   {
+    "path": "/_next/static/chunks/pages/_app-3cff9611e52403cb.js",
+    "plain": 143251,
+    "gzip": 44828,
+    "brotli": 38892
+   },
+   {
+    "path": "/_next/static/chunks/5484.78e97a7d2a74d51e.js",
+    "plain": 141816,
+    "gzip": 42919,
+    "brotli": 37120
+   },
+   {
+    "path": "/_next/static/chunks/main-a3578d628d3ee8a2.js",
+    "plain": 139400,
+    "gzip": 40311,
+    "brotli": 34152
+   },
+   {
+    "path": "/_next/static/css/67e3eb8c458fe378.css",
+    "plain": 211593,
+    "gzip": 31384,
+    "brotli": 25865
+   },
+   {
+    "path": "/_next/static/chunks/6105-158f0bbef144e5c8.js",
+    "plain": 66259,
+    "gzip": 22334,
+    "brotli": 19855
+   },
+   {
+    "path": "/_next/static/chunks/551.e12361e26b6ad30a.js",
+    "plain": 56832,
+    "gzip": 20037,
+    "brotli": 17025
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/editor/editor.main.js",
+    "plain": 79052,
+    "gzip": 18060,
+    "brotli": 15869
+   },
+   {
+    "path": "/_next/static/chunks/34b91e65.1a79f8a1440c18e7.js",
+    "plain": 55553,
+    "gzip": 15473,
+    "brotli": 13797
+   },
+   {
+    "path": "/_next/static/chunks/455ddb8c.00d297ee4fdf27cd.js",
+    "plain": 174981,
+    "gzip": 16261,
+    "brotli": 12061
+   },
+   {
+    "path": "/_next/static/chunks/8250.e270bd7cf9a1483b.js",
+    "plain": 37558,
+    "gzip": 13433,
+    "brotli": 11976
+   },
+   {
+    "path": "/_next/static/chunks/1e8fb265.588b87a2ffc63009.js",
+    "plain": 181233,
+    "gzip": 15824,
+    "brotli": 11593
+   },
+   {
+    "path": "/_next/static/chunks/3418.9bb133cc94864ba9.js",
+    "plain": 49207,
+    "gzip": 11945,
+    "brotli": 10754
+   },
+   {
+    "path": "/_next/static/chunks/8620.20ecbcfc733548bc.js",
+    "plain": 57703,
+    "gzip": 11748,
+    "brotli": 10620
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/loader.js",
+    "plain": 39848,
+    "gzip": 10631,
+    "brotli": 9409
+   },
+   {
+    "path": "/_next/static/chunks/5302-3f3ec6ddff6039af.js",
+    "plain": 34512,
+    "gzip": 10265,
+    "brotli": 9224
+   },
+   {
+    "path": "/_next/static/chunks/6130-25e32926978e7e43.js",
+    "plain": 34311,
+    "gzip": 10284,
+    "brotli": 9122
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/lspLanguageFeatures-kM9O9rjY.js",
+    "plain": 29247,
+    "gzip": 7807,
+    "brotli": 6918
+   },
+   {
+    "path": "/_next/static/chunks/6001.6bda9b76cd0361d0.js",
+    "plain": 22794,
+    "gzip": 7088,
+    "brotli": 6391
+   },
+   {
+    "path": "/editor",
+    "plain": 28903,
+    "gzip": 7624,
+    "brotli": 6352
+   },
+   {
+    "path": "/_next/static/chunks/webpack-71a5c79709ba01b2.js",
+    "plain": 14584,
+    "gzip": 7870,
+    "brotli": 6301
+   },
+   {
+    "path": "/_next/static/chunks/pages/editor-a33db9eb45aa4140.js",
+    "plain": 19257,
+    "gzip": 6763,
+    "brotli": 5853
+   },
+   {
+    "path": "/_next/static/chunks/8931.52b0e931b3027b13.js",
+    "plain": 41629,
+    "gzip": 6144,
+    "brotli": 5485
+   },
+   {
+    "path": "/_next/static/chunks/472ed9b3-99bef8942d9324c5.js",
+    "plain": 16774,
+    "gzip": 5750,
+    "brotli": 5261
+   },
+   {
+    "path": "/_next/static/chunks/5253.16834a342d73b821.js",
+    "plain": 46968,
+    "gzip": 5159,
+    "brotli": 4537
+   },
+   {
+    "path": "/_next/static/chunks/50e5780c-577ec8a5a87e0559.js",
+    "plain": 13974,
+    "gzip": 5146,
+    "brotli": 4527
+   },
+   {
+    "path": "/_next/static/chunks/9417-bdd80fa5fa2f0c34.js",
+    "plain": 12489,
+    "gzip": 4990,
+    "brotli": 4288
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/jsonMode-DULH5oaX.js",
+    "plain": 13005,
+    "gzip": 4622,
+    "brotli": 4024
+   },
+   {
+    "path": "/_next/static/chunks/8870-ca4d64e803e3b1c5.js",
+    "plain": 12648,
+    "gzip": 4226,
+    "brotli": 3797
+   },
+   {
+    "path": "/_next/static/chunks/1005.2941d0e79a794300.js",
+    "plain": 11808,
+    "gzip": 4384,
+    "brotli": 3789
+   },
+   {
+    "path": "/_next/static/chunks/1530-d762dc72f1d17e06.js",
+    "plain": 12468,
+    "gzip": 4120,
+    "brotli": 3592
+   },
+   {
+    "path": "/_next/static/chunks/198-0b93ebb3a597ca20.js",
+    "plain": 10001,
+    "gzip": 4008,
+    "brotli": 3569
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/basic-languages/monaco.contribution.js",
+    "plain": 15037,
+    "gzip": 3755,
+    "brotli": 3422
+   },
+   {
+    "path": "/_next/static/chunks/2591.c034ec22a01b0e46.js",
+    "plain": 11054,
+    "gzip": 3774,
+    "brotli": 3334
+   },
+   {
+    "path": "/_next/static/chunks/1938-b65b6d58b48fb4b0.js",
+    "plain": 7739,
+    "gzip": 3059,
+    "brotli": 2744
+   },
+   {
+    "path": "/_next/static/chunks/9970-d045aa38df211481.js",
+    "plain": 7831,
+    "gzip": 3121,
+    "brotli": 2709
+   },
+   {
+    "path": "/_next/static/chunks/7653.9d170c2d993af411.js",
+    "plain": 15224,
+    "gzip": 2800,
+    "brotli": 2517
+   },
+   {
+    "path": "/_next/static/chunks/8a3c6711-5a8da362636f9dc5.js",
+    "plain": 5213,
+    "gzip": 2277,
+    "brotli": 2090
+   },
+   {
+    "path": "/_next/static/chunks/9500.ed0c6fccb3268e5e.js",
+    "plain": 8934,
+    "gzip": 2236,
+    "brotli": 1965
+   },
+   {
+    "path": "/_next/static/chunks/4af5d8e3-559679eeec719456.js",
+    "plain": 3775,
+    "gzip": 1646,
+    "brotli": 1501
+   },
+   {
+    "path": "/_next/static/css/ceff766a2a733ffe.css",
+    "plain": 7989,
+    "gzip": 1707,
+    "brotli": 1499
+   },
+   {
+    "path": "/assets/open-in-todiagram.svg",
+    "plain": 22029,
+    "gzip": 2076,
+    "brotli": 1488
+   },
+   {
+    "path": "/_next/static/chunks/6132.12eef4e8d4867a13.js",
+    "plain": 4086,
+    "gzip": 1658,
+    "brotli": 1461
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/monaco.contribution-D2OdxNBt.js",
+    "plain": 4785,
+    "gzip": 1633,
+    "brotli": 1432
+   },
+   {
+    "path": "/_next/static/chunks/6326.95904a1e650120b6.js",
+    "plain": 3425,
+    "gzip": 1617,
+    "brotli": 1333
+   },
+   {
+    "path": "/_next/static/chunks/2360.aea8c2f37651e46e.js",
+    "plain": 2889,
+    "gzip": 1562,
+    "brotli": 1295
+   },
+   {
+    "path": "/_next/static/chunks/51237979.f8372bf95cbe44e3.js",
+    "plain": 2688,
+    "gzip": 1231,
+    "brotli": 1159
+   },
+   {
+    "path": "/_next/static/chunks/8993b47f-773d5145f48cab70.js",
+    "plain": 5787,
+    "gzip": 1065,
+    "brotli": 962
+   },
+   {
+    "path": "/_next/static/chunks/3558d4a7-dfc7d423ac8a18af.js",
+    "plain": 2181,
+    "gzip": 1003,
+    "brotli": 937
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/monaco.contribution-qLAYrEOP.js",
+    "plain": 2157,
+    "gzip": 1053,
+    "brotli": 906
+   },
+   {
+    "path": "/_next/static/chunks/8067.4ec131fa3b550f8d.js",
+    "plain": 1803,
+    "gzip": 1050,
+    "brotli": 895
+   },
+   {
+    "path": "/_next/static/c_o7aZXP4itceHx3Xt_qY/_buildManifest.js",
+    "plain": 2095,
+    "gzip": 892,
+    "brotli": 831
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/monaco.contribution-DO3azKX8.js",
+    "plain": 2151,
+    "gzip": 957,
+    "brotli": 801
+   },
+   {
+    "path": "/_next/static/chunks/6569.3cfcc71230db0bb9.js",
+    "plain": 2973,
+    "gzip": 885,
+    "brotli": 758
+   },
+   {
+    "path": "/_next/static/chunks/3bb91bf0-9cd226046783d89d.js",
+    "plain": 1933,
+    "gzip": 781,
+    "brotli": 729
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/monaco.contribution-EcChJV6a.js",
+    "plain": 1552,
+    "gzip": 752,
+    "brotli": 650
+   },
+   {
+    "path": "/_next/static/chunks/e9c90e8a-6a6818dd61382d79.js",
+    "plain": 1614,
+    "gzip": 689,
+    "brotli": 632
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/workers-DcJshg-q.js",
+    "plain": 1300,
+    "gzip": 601,
+    "brotli": 524
+   },
+   {
+    "path": "/_next/static/chunks/7281f0aa.4f70e8d53a4173ec.js",
+    "plain": 445,
+    "gzip": 335,
+    "brotli": 334
+   },
+   {
+    "path": "/assets/cursor.svg",
+    "plain": 620,
+    "gzip": 373,
+    "brotli": 319
+   },
+   {
+    "path": "/_next/static/chunks/a3f1bc94-4bd14332ee6b0148.js",
+    "plain": 435,
+    "gzip": 335,
+    "brotli": 303
+   },
+   {
+    "path": "/_next/static/chunks/8289.5b8cba970e497b0b.js",
+    "plain": 419,
+    "gzip": 321,
+    "brotli": 294
+   },
+   {
+    "path": "/_next/static/chunks/ffcb0aa3-917ad2856e72b696.js",
+    "plain": 373,
+    "gzip": 304,
+    "brotli": 282
+   },
+   {
+    "path": "/monaco-editor@0.55.1/min/vs/nls.messages-loader.js",
+    "plain": 270,
+    "gzip": 224,
+    "brotli": 180
+   },
+   {
+    "path": "/_next/static/chunks/3629.b744442f1810362b.js",
+    "plain": 190,
+    "gzip": 170,
+    "brotli": 144
+   },
+   {
+    "path": "/_next/static/c_o7aZXP4itceHx3Xt_qY/_ssgManifest.js",
+    "plain": 88,
+    "gzip": 72,
+    "brotli": 61
+   }
+  ]
+ }
+}

@@ -1,0 +1,39 @@
+/// The open document in bulk, for tools and file formats. See `web/doc.js`.
+namespace atlas.doc_calls
+
+/// Copies one number of each value from `from` on: 0 kind with flags, 1 key start, 2 key end,
+/// 3 start, 4 end, 5 parent, 6 next sibling. Answers how many values.
+@export("atlas_doc_column")
+pub fn atlas_doc_column(h: u64, what: u32, from: u32, mut out: [u32]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        let first = from.to_u64()
+        if first >= st.v.len() { return 0 }
+        let n = std.num.min(st.v.len() - first, out.len())
+        if what == 0 {
+            for i in 0..n { out[i] = st.v.kind[first + i].to_u32() }
+            return n.to_u32()
+        }
+        let column: [u32] = match what {
+            1 => st.v.key_a,
+            2 => st.v.key_b,
+            3 => st.v.val_a,
+            4 => st.v.val_b,
+            5 => st.v.up,
+            _ => st.v.skip,
+        }
+        for i in 0..n { out[i] = column[first + i] }
+        n.to_u32()
+    } ?? 0
+}
+
+/// Copies bytes of the text the map shows, which is older than the panel while that one is broken.
+@export("atlas_doc_text")
+pub fn atlas_doc_text(h: u64, from: u32, mut out: [u8]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        let first = from.to_u64()
+        if first >= st.src.len() { return 0 }
+        let n = std.num.min(out.len(), st.src.len() - first)
+        for i in 0..n { out[i] = st.src[first + i] }
+        n.to_u32()
+    } ?? 0
+}

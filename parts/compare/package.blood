@@ -1,0 +1,9 @@
+/// Compares two JSON documents. It becomes a WebAssembly file of its own and borrows the reader
+/// of the core. Built small.
+Package {
+    name: "compare"
+    deps: [Dep { name: "atlas", allow_ffi: true }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["compare_*"] }
+}

@@ -1,0 +1,517 @@
+/// What the host can call. A handle names one [[State]]. Slices cross as pointer and length, so
+/// the host lends memory it got from `blood_alloc`. Every call answers a harmless value when the
+/// handle is not valid. The build keeps every `@export` of this folder, in whatever file it is.
+namespace atlas.wasm
+
+@export("atlas_new")
+pub fn atlas_new() -> u64 { std.hot.box_new<atlas.State>(atlas.State.new()) }
+
+/// Copies `data` in and starts reading it. `fresh` is 0 for a change of this document. A new one is
+/// 1 JSON, 2 JSON but lines when it shows, 3 lines but JSON when it shows, 4 lines.
+@export("atlas_read")
+pub fn atlas_read(h: u64, data: [u8], fresh: u32) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        if fresh == 0 { st.read(data, false) } else { st.read_as(data, if fresh == 2 { .JsonFirst } else if fresh == 3 { .LinesFirst } else if fresh == 4 { .Lines } else { .Json }) }
+        1
+    } ?? 0
+}
+
+/// Takes the whole text after typing.
+@export("atlas_retype")
+pub fn atlas_retype(h: u64, data: [u8], now: f64) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        st.retype(data, now)
+        1
+    } ?? 0
+}
+
+@export("atlas_read_on")
+pub fn atlas_read_on(h: u64, budget: u32, now: f64) -> f64 {
+    std.hot.try_with_box_mut<atlas.State, f64>(h) { mut st => st.read_on(budget.to_u64(), now) } ?? 3.0
+}
+
+/// Draws a frame. `info` gets the counts and the camera, see `web/engine.js`.
+@export("atlas_frame")
+pub fn atlas_frame(h: u64, now: f64, mut boxes: [f32], mut text: [f32], mut info: [f64]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_frame(mut st, now, mut boxes, mut text, mut info)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_frame(mut st: atlas.State, now: f64, mut boxes: [f32], mut text: [f32], mut info: [f64]) -> u32 {
+    let moving = st.cam.tick(now)
+    let p = st.draw(now, mut boxes, mut text)
+    info[0] = p.boxes.to_f64()
+    info[1] = p.runs.to_f64()
+    info[2] = if moving || st.m.on { 1.0 } else { 0.0 }
+    info[3] = st.cam.x
+    info[4] = st.cam.y
+    info[5] = st.cam.z
+    info[6] = st.cam.land.x1
+    info[7] = st.cam.land.y1
+    info[8] = st.cam.fit_zoom()
+    info[9] = if st.m.on { 1.0 } else { 0.0 }
+    1
+}
+
+@export("atlas_overview")
+pub fn atlas_overview(h: u64, w: f64, hh: f64, mut boxes: [f32]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_overview(st, w, hh, mut boxes)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_overview(st: atlas.State, w: f64, hh: f64, mut boxes: [f32]) -> u32 {
+    st.overview(w, hh, mut boxes).to_u32()
+}
+
+/// 0 size and pixel ratio, 1 pan, 2 glide, 3 zoom at once, 4 zoom smoothly, 5 fly, 6 fit, 7 stop,
+/// 8 calm (no motion) on or off, 9 jump, 10 zoom to an exact scale around the middle,
+/// 11 how many pixels at the right and at the bottom a panel may cover.
+@export("atlas_camera")
+pub fn atlas_camera(h: u64, what: u32, a: f64, b: f64, c: f64, now: f64) {
+    let _ = std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        match what {
+            0 => {
+                st.cam.vw = std.f64.max(a, 1.0)
+                st.cam.vh = std.f64.max(b, 1.0)
+                st.cam.dpr = std.f64.max(c, 0.1)
+            }
+            1 => st.cam.pan(a, b),
+            2 => st.cam.glide(a, b, now),
+            3 => st.cam.zoom_by(a, b, c, false, now),
+            4 => st.cam.zoom_by(a, b, c, true, now),
+            5 => st.cam.fly(a, b, c, now),
+            6 => st.cam.fit(now),
+            7 => st.cam.stop(),
+            8 => {
+                st.cam.calm = a == 1.0
+                if st.cam.calm { st.m.on = false }
+            }
+            9 => {
+                st.cam.x = a
+                st.cam.y = b
+                st.cam.z = c
+                st.cam.stop()
+            }
+            11 => {
+                st.cam.cover = a
+                st.cam.cover_low = b
+            }
+            _ => st.cam.zoom_by(a / st.cam.z, st.cam.vw * 0.5, st.cam.vh * 0.5, true, now),
+        }
+        0
+    }
+}
+
+/// Facts about the document. `info`: ready, broken, bytes, values, cards, shown cards, deepest
+/// level, duplicate keys, selection, undo steps, redo steps, hits, current hit, search done,
+/// fault line, fault column, fault byte, rows of text, is JSON Lines, lines that cannot be read,
+/// has bytes that are not UTF-8.
+@export("atlas_facts")
+pub fn atlas_facts(h: u64, mut info: [f64]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        info[0] = if st.ready { 1.0 } else { 0.0 }
+        info[1] = if st.broken { 1.0 } else { 0.0 }
+        info[2] = st.text().len().to_f64()
+        info[3] = st.v.len().to_f64()
+        info[4] = st.c.len().to_f64()
+        info[5] = st.c.shown.to_f64()
+        info[6] = st.max_depth.to_f64()
+        info[7] = st.dups.to_f64()
+        info[8] = number_or(st.sel)
+        info[9] = st.undo.len().to_f64()
+        info[10] = st.redo.len().to_f64()
+        info[11] = st.find.hits.len().to_f64()
+        info[12] = number_or(st.find.current)
+        info[13] = if st.find.at >= st.v.len() { 1.0 } else { st.find.at.to_f64() / st.v.len().to_f64() }
+        let (line, col) = if st.broken { atlas.line_col(st.draft, st.fault_at) } else { (0u64, 0u64) }
+        info[14] = line.to_f64()
+        info[15] = col.to_f64()
+        info[16] = st.fault_at.to_f64()
+        info[17] = st.rows.start.len().to_f64()
+        info[18] = if st.ln.on { 1.0 } else { 0.0 }
+        info[19] = st.ln.wrong.len().to_f64()
+        info[20] = if st.ln.spoiled { 1.0 } else { 0.0 }
+        1
+    } ?? 0
+}
+
+priv fn number_or(x: u32) -> f64 { if x == atlas.NONE { -1.0 } else { x.to_f64() } }
+
+priv fn hand_over(b: std.bytes.Bytes, mut out: [u8]) -> u32 {
+    let n = std.num.min(b.len(), out.len())
+    let from: [u8] = b.view_of()
+    for i in 0..n { out[i] = from[i] }
+    b.len().to_u32()
+}
+
+/// Letters of a text run from [[atlas_frame]]. Answers their length in bytes.
+@export("atlas_letters")
+pub fn atlas_letters(h: u64, id: u32, role: u32, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_letters(st, id, role, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_letters(st: atlas.State, id: u32, role: u32, mut out: [u8]) -> u32 {
+    let b = std.bytes.Bytes.new()
+    st.letters(id, role, mut b)
+    hand_over(b, mut out)
+}
+
+/// What the fault is, in words.
+@export("atlas_fault")
+pub fn atlas_fault(h: u64, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_fault(st, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_fault(st: atlas.State, mut out: [u8]) -> u32 {
+    let b = std.bytes.Bytes.new()
+    b.push_str(if st.ln.on { st.fault.line_message() } else { st.fault.message() })
+    hand_over(b, mut out)
+}
+
+/// Under the point: value, part, card, then the value column of that row in view pixels.
+@export("atlas_probe")
+pub fn atlas_probe(h: u64, x: f64, y: f64, mark: u32, mut info: [f64]) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        let p = st.probe(x, y)
+        info[0] = number_or(p.value)
+        info[1] = p.part.to_f64()
+        info[2] = number_or(p.card)
+        let changed = st.hover != p.value || st.hover_part != p.part
+        if mark == 1 {
+            st.hover = p.value
+            st.hover_part = p.part
+        }
+        if changed { 1 } else { 0 }
+    } ?? 0
+}
+
+/// Where a value sits in the view, in CSS pixels: x, y, width, height of its value column (or of
+/// the card's head), and 1 when it is a row.
+@export("atlas_rect")
+pub fn atlas_rect(h: u64, value: u32, mut info: [f64]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        if !st.ready || value.to_u64() >= st.v.len() { return 0 }
+        let (card, r) = st.c.place_of(st.v, value.to_u64())
+        if st.c.has(card, atlas.HIDDEN) { return 0 }
+        let keys = st.c.key_cells[card].to_u64()
+        let dx = if r == atlas.NONE { 0.0 } else { atlas.PAD + if keys > 0 { keys.to_f64() * atlas.CELL + atlas.COLUMN } else { 0.0 } }
+        let x = st.m.x(st.c, card) + dx
+        let y = st.m.y(st.c, card) + if r == atlas.NONE { 0.0 } else { atlas.HEAD + 3.0 + r.to_f64() * atlas.ROW }
+        let z = st.cam.z
+        info[0] = (x - st.cam.x) * z + st.cam.vw * 0.5
+        info[1] = (y - st.cam.y) * z + st.cam.vh * 0.5
+        info[2] = (st.c.w[card] - dx - if r == atlas.NONE { 0.0 } else { 6.0 }) * z
+        info[3] = if r == atlas.NONE { atlas.HEAD * z } else { atlas.ROW * z }
+        info[4] = if r == atlas.NONE { 0.0 } else { 1.0 }
+        1
+    } ?? 0
+}
+
+/// Selects a value (`NONE` clears). `show`: 0 stay, 1 bring into view, 2 bring to reading size.
+@export("atlas_select")
+pub fn atlas_select(h: u64, value: u32, show: u32, now: f64) {
+    let _ = std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        if !st.ready { return 0 }
+        st.sel = if value.to_u64() < st.v.len() { value } else { atlas.NONE }
+        if st.sel != atlas.NONE && show > 0 { st.reveal(value.to_u64(), show == 2, now) }
+        0
+    }
+}
+
+@export("atlas_walk")
+pub fn atlas_walk(h: u64, dir: u32, now: f64) {
+    let _ = std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        st.walk(dir, now)
+        0
+    }
+}
+
+/// 0 fold or unfold the card of a value, 1 show all of its rows or a few, 2 fold below a level,
+/// 3 fold or unfold a card by its own number.
+@export("atlas_fold")
+pub fn atlas_fold(h: u64, what: u32, arg: u32, now: f64) {
+    let _ = std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        if !st.ready { return 0 }
+        if what == 2 {
+            st.fold_from(arg, now)
+        } else if what == 3 {
+            if arg.to_u64() < st.c.len() { st.toggle(arg.to_u64(), now) }
+        } else if arg.to_u64() < st.v.len() {
+            let (card, _r) = st.c.place_of(st.v, arg.to_u64())
+            if what == 0 { st.toggle(card, now) } else { st.show_all_rows(card, now) }
+        }
+        0
+    }
+}
+
+/// Facts about one value: type, card or -1, members, key start, key end, start, end, is a repeated
+/// key, position in its parent, parent value or -1, folded, level.
+@export("atlas_value")
+pub fn atlas_value(h: u64, value: u32, mut info: [f64]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        let i = value.to_u64()
+        if i >= st.v.len() { return 0 }
+        let card = st.c.of[i]
+        info[0] = st.v.type_of(i).to_f64()
+        info[1] = number_or(card)
+        info[2] = if card == atlas.NONE { 0.0 } else { st.c.members[card.to_u64()].to_f64() }
+        info[3] = st.v.key_a[i].to_f64()
+        info[4] = st.v.key_b[i].to_f64()
+        info[5] = st.v.val_a[i].to_f64()
+        info[6] = st.v.val_b[i].to_f64()
+        info[7] = if (st.v.kind[i] & atlas.DUP_KEY) != 0 { 1.0 } else { 0.0 }
+        info[8] = st.v.ordinal(i).to_f64()
+        info[9] = number_or(st.v.up[i])
+        info[10] = if card != atlas.NONE && st.c.has(card.to_u64(), atlas.FOLDED) { 1.0 } else { 0.0 }
+        let (at, _r) = st.c.place_of(st.v, i)
+        info[11] = st.level(at).to_f64()
+        1
+    } ?? 0
+}
+
+@export("atlas_path")
+pub fn atlas_path(h: u64, value: u32, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_path(st, value, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_path(st: atlas.State, value: u32, mut out: [u8]) -> u32 {
+    if value.to_u64() >= st.v.len() { return 0 }
+    let b = std.bytes.Bytes.new()
+    atlas.put_path(st.src, st.v, value.to_u64(), mut b)
+    hand_over(b, mut out)
+}
+
+/// The value a JSONPath names, or -1.
+@export("atlas_resolve")
+pub fn atlas_resolve(h: u64, path: [u8]) -> f64 {
+    std.hot.try_with_box<atlas.State, f64>(h) { st => number_or(atlas.resolve_path(st.src, st.v, st.c, path)) } ?? -1.0
+}
+
+/// The text of a string value without quotes and escapes. The top bit of the answer is set when it
+/// holds half a surrogate pair, which plain text cannot carry.
+@export("atlas_plain")
+pub fn atlas_plain(h: u64, value: u32, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_plain(st, value, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_plain(st: atlas.State, value: u32, mut out: [u8]) -> u32 {
+    let i = value.to_u64()
+    if i >= st.v.len() || st.v.type_of(i) != atlas.STRING { return 0 }
+    let b = std.bytes.Bytes.new()
+    let clean = atlas.decode_string(st.src, st.v.val_a[i].to_u64() + 1, st.v.val_b[i].to_u64() - 1, mut b)
+    let n = hand_over(b, mut out)
+    if clean { n } else { n | 0x8000_0000 }
+}
+
+/// Copies bytes `from..from + out.len()` of the text the panel shows.
+@export("atlas_text")
+pub fn atlas_text(h: u64, from: u32, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_text(st, from, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_text(st: atlas.State, from: u32, mut out: [u8]) -> u32 {
+    let d = st.text()
+    let a = from.to_u64()
+    if a >= d.len() { return 0 }
+    let n = std.num.min(out.len(), d.len() - a)
+    for i in 0..n { out[i] = d[a + i] }
+    n.to_u32()
+}
+
+/// Copies a value as it is written, from its byte `skip` on. While the text in the panel is broken
+/// the map shows an older version, and values belong to that one.
+@export("atlas_raw")
+pub fn atlas_raw(h: u64, value: u32, skip: u32, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_raw(st, value, skip, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_raw(st: atlas.State, value: u32, skip: u32, mut out: [u8]) -> u32 {
+    let i = value.to_u64()
+    if i >= st.v.len() { return 0 }
+    let a = st.v.val_a[i].to_u64() + skip.to_u64()
+    let b = st.v.val_b[i].to_u64()
+    if a >= b { return 0 }
+    let n = std.num.min(out.len(), b - a)
+    for k in 0..n { out[k] = st.src[a + k] }
+    n.to_u32()
+}
+
+/// Puts text in place of a simple value. `quote` is 1 to store it as a string. Answers 0, or the
+/// length of the message in `out`.
+@export("atlas_edit")
+pub fn atlas_edit(h: u64, value: u32, text: [u8], quote: u32, now: f64, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_edit(mut st, value, text, quote, now, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_edit(mut st: atlas.State, value: u32, text: [u8], quote: u32, now: f64, mut out: [u8]) -> u32 {
+    let b = std.bytes.Bytes.new()
+    if quote == 1 { atlas.encode_string(text, mut b) } else { b.push_bytes(text) }
+    let fault = st.edit(value.to_u64(), b.view_of(), now)
+    if fault == .None { return 0 }
+    let words = std.bytes.Bytes.new()
+    words.push_str(fault.message())
+    hand_over(words, mut out)
+}
+
+@export("atlas_history")
+pub fn atlas_history(h: u64, again: u32, now: f64) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st => st.step_back(again == 1, now) } ?? 0
+}
+
+@export("atlas_find")
+pub fn atlas_find(h: u64, needle: [u8], scope: u32) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        st.find.start(needle, if scope == 1 { .Keys } else if scope == 2 { .Values } else { .All })
+        1
+    } ?? 0
+}
+
+/// Searches on through `count` more values. Answers 1 when the whole document has been seen.
+@export("atlas_find_on")
+pub fn atlas_find_on(h: u64, count: u32) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        if st.find.step(st.src, st.v, count.to_u64()) { 1 } else { 0 }
+    } ?? 1
+}
+
+/// Goes to a hit: 0 the next one after the selection, 1 the one before it, 2 the first at or after
+/// the selection. Answers its value, or -1.
+@export("atlas_hit")
+pub fn atlas_hit(h: u64, how: u32, now: f64) -> f64 {
+    std.hot.try_with_box_mut<atlas.State, f64>(h) { mut st =>
+        let n = st.find.hits.len()
+        if n == 0 || !st.ready { return -1.0 }
+        let base = if st.sel == atlas.NONE { 0u32 } else { st.sel }
+        let at = st.find.from(base)
+        let k: u64 = 0
+        if how == 0 {
+            k = if st.sel != atlas.NONE && at < n && st.find.hits[at] == base { at + 1 } else { at }
+            if k >= n { k = 0 }
+        } else if how == 1 {
+            k = if at == 0 { n - 1 } else { at - 1 }
+        } else {
+            k = if at >= n { 0 } else { at }
+        }
+        let value = st.find.hits[k]
+        st.find.current = k.to_u32()
+        st.sel = value
+        st.reveal(value.to_u64(), true, now)
+        value.to_f64()
+    } ?? -1.0
+}
+
+/// Cuts the text into rows for the panel. Answers how many there are.
+@export("atlas_rows")
+pub fn atlas_rows(h: u64, wrap: u32) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        let r = std.mem.replace(mut st.rows, atlas.Rows.new())
+        r.build(st.text(), wrap.to_u64())
+        let n = r.start.len().to_u32()
+        st.rows = move r
+        n
+    } ?? 0
+}
+
+/// For rows `from..to`: start byte, end byte and line number of each, three numbers a row.
+@export("atlas_row_spans")
+pub fn atlas_row_spans(h: u64, from: u32, to: u32, mut out: [u32]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_row_spans(st, from, to, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_row_spans(st: atlas.State, from: u32, to: u32, mut out: [u32]) -> u32 {
+    let d = st.text()
+    let n: u64 = 0
+    for i in from.to_u64()..std.num.min(to.to_u64(), st.rows.start.len()) {
+        if n + 3 > out.len() { break }
+        let (a, b) = st.rows.span(d, i)
+        out[n] = a.to_u32()
+        out[n + 1] = b.to_u32()
+        out[n + 2] = st.rows.line[i]
+        n += 3
+    }
+    (n / 3).to_u32()
+}
+
+@export("atlas_row_of")
+pub fn atlas_row_of(h: u64, byte: u32) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st => if st.rows.start.is_empty() { 0 } else { st.rows.of_byte(byte.to_u64()).to_u32() } } ?? 0
+}
+
+/// Colour classes of the text in `a..b`, three numbers a token.
+@export("atlas_tokens")
+pub fn atlas_tokens(h: u64, a: u32, b: u32, mut out: [u32]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_tokens(st, a, b, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_tokens(st: atlas.State, a: u32, b: u32, mut out: [u32]) -> u32 {
+    if st.broken || !st.ready { return (atlas.rough_tokens(st.text(), a.to_u64(), b.to_u64(), mut out) / 3).to_u32() }
+    (atlas.tokens(st.v, a.to_u64(), b.to_u64(), mut out) / 3).to_u32()
+}
+
+/// The deepest value at a byte of the text, or -1.
+@export("atlas_value_at")
+pub fn atlas_value_at(h: u64, byte: u32) -> f64 {
+    std.hot.try_with_box<atlas.State, f64>(h) { st => if st.broken || !st.ready { -1.0 } else { number_or(atlas.value_at(st.v, byte.to_u64())) } } ?? -1.0
+}
+
+/// Makes a file in the state's outbox: 0 formatted text, 1 minified text, 2 SVG with the style
+/// sheet in `arg`. Answers its length, or 0 when it cannot be made. Read it with [[atlas_take]].
+@export("atlas_make")
+pub fn atlas_make(h: u64, what: u32, arg: [u8]) -> u32 {
+    std.hot.try_with_box_mut<atlas.State, u32>(h) { mut st =>
+        if !st.ready { return 0 }
+        let b = std.bytes.Bytes.new()
+        let ok = true
+        if what == 2 { ok = st.svg(arg, mut b) } else { st.rewrite(if what == 0 { 2 } else { 0 }, mut b) }
+        let n = b.len().to_u32()
+        st.outbox = b.into_vec()
+        if ok { n } else { 0 }
+    } ?? 0
+}
+
+/// Moves the outbox to `out` and empties it.
+@export("atlas_take")
+pub fn atlas_take(h: u64, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<atlas.State>(h) else { return 0 }
+    let answer = do_take(mut st, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    answer
+}
+
+priv fn do_take(mut st: atlas.State, mut out: [u8]) -> u32 {
+    let n = std.num.min(out.len(), st.outbox.len())
+    for i in 0..n { out[i] = st.outbox[i] }
+    st.outbox = []
+    n.to_u32()
+}

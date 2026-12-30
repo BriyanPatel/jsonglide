@@ -1,0 +1,26 @@
+<section class="part built" id="built" data-part="built">
+  <div class="wide">
+    <div class="built-head"><div class="lead">
+      <h2>How it is built</h2>
+      <p>The core is written in <a href="https://blood-lang.org">Blood</a> and compiled to WebAssembly. The areas show the lines of code in each language.</p>
+    </div>
+    <p class="fine built-more">{{lead}} {{blood_share}} The app is one HTML file of {{app_size}} with everything in it. Beside the fonts, three parts are by others: jq, the parser of js-yaml and the official schemas of JSON Schema. <a href="%BASE_URL%app/notices.txt">Their licences</a> come with the app. {{blood_age}}</p>
+    </div>
+    <div class="land" style="--most:{{loc_js|lines}}">
+      <div class="area" style="--lines:{{loc_blood|lines}}">
+        <x-lit class="bar seam"><i></i></x-lit>
+        <h3>Blood</h3><p>{{loc_blood}} lines</p>
+        <ul><li>Reading JSON</li><li>Laying out the map</li><li>Camera and motion</li><li>Search and paths</li><li>Editing and undo</li><li>JSON Lines</li><li>Table and tree</li><li>Comparing files</li></ul>
+      </div>
+      <div class="area" style="--lines:{{loc_js|lines}}">
+        <x-lit class="bar" data-road-in="top 14% / none"><i></i></x-lit>
+        <h3>JavaScript</h3><p>{{loc_js}} lines</p>
+        <ul><li>Drawing with {{webgl}}</li><li>Text and input</li><li>CSV, YAML and XML</li><li>Checking the data</li><li>Types</li><li>JSON Schema</li><li>The panel for jq</li></ul>
+      </div>
+      <div class="area page-code" style="--lines:{{loc_page|lines}}">
+        <x-lit class="bar" data-road-out="right 50% / none"><i></i></x-lit>
+        <h3>HTML and CSS</h3><p>{{loc_page}} lines</p>
+      </div>
+    </div>
+  </div>
+</section>

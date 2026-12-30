@@ -1,0 +1,134 @@
+namespace atlas
+
+priv struct Doc1 { v: Values, c: Cards, dups: u64 }
+
+priv fn opened(s: str) -> Doc1 {
+    let d: [u8] = s
+    let p = Parser.new()
+    let v = Values.new()
+    p.begin(d)
+    while !p.step(d, mut v, 1000) {}
+    assert p.fault == .None
+    let c = Cards.build(d, v)
+    let dups = mark_duplicates(d, mut v, c)
+    Doc1 { v, c, dups }
+}
+
+priv fn hits(s: str, needle: str, scope: Scope) -> Vec<u32> {
+    let d: [u8] = s
+    let o = opened(s)
+    let f = Finder.new()
+    f.start(needle, scope)
+    while !f.step(d, o.v, 1) {}
+    f.hits.clone()
+}
+
+test "search ignores case and sees through escapes" {
+    let s = r#"{"Name":"CAF\u00c9","path":"C:\\temp","n":-12.50,"ok":true,"z":"Straße ΣΑΣ","café":null}"#
+    assert hits(s, "name", .All) == [1]
+    assert hits(s, "café", .All) == [1, 6]
+    assert hits(s, "café", .Keys) == [6]
+    assert hits(s, "café", .Values) == [1]
+    assert hits(s, "C:\\t", .All) == [2]
+    assert hits(s, "12.5", .All) == [3]
+    assert hits(s, "TRUE", .All) == [4]
+    assert hits(s, "σας", .All) == [5]
+    assert hits(s, "absent", .All).is_empty()
+    assert hits(s, "", .All).is_empty()
+}
+
+test "next hit from a place" {
+    let f = Finder.new()
+    f.hits = [3, 8, 20]
+    assert f.from(0) == 0 && f.from(8) == 1 && f.from(9) == 2 && f.from(21) == 3
+}
+
+test "paths lead back to their value" {
+    let s = r#"{"store":{"book":[10,{"odd key":1,"it's":2,"":3,"a\"b":4,"0x":5,"t\n":6,"\u00e9\ud83d\ude00":7,"b\\s":8}]}}"#
+    let d: [u8] = s
+    let o = opened(s)
+    for i in 0..o.v.len() {
+        let out = std.bytes.Bytes.new()
+        put_path(d, o.v, i, mut out)
+        assert resolve_path(d, o.v, o.c, out.view_of()) == i.to_u32()
+    }
+    for bad in ["", "x", "$.nope", "$.store[0]", "$.store.book[9]", "$.store.book[", "$['store", "$['\\u12", "$['\\", "$.store.book['x']", "$..", "$[99999999999999999999999]", r"$['\ud83d\u!!!!']", r"$['\ud83d\u12", r"$['\ud83d\"] {
+        assert resolve_path(d, o.v, o.c, bad) == NONE
+    }
+}
+
+test "duplicate keys are kept and marked, also when spelled differently" {
+    let o = opened(r#"{"a":1,"b":2,"\u0061":3,"a":4,"n":{"b":1}}"#)
+    assert o.dups == 2
+    assert (o.v.kind[1] & DUP_KEY) == 0 && (o.v.kind[3] & DUP_KEY) != 0 && (o.v.kind[4] & DUP_KEY) != 0
+    let s = "{"
+    for i in 0..100u64 { s.push("\"k$i\":0,") }
+    s.push("\"k7\":1,\"k50\":1,\"k7\":2}")
+    assert opened(s).dups == 3
+}
+
+test "rows of text" {
+    let s = "ab\r\ncd\n\nefghij\rk"
+    let r = Rows.new()
+    r.build(s, 0)
+    assert r.start == [0, 4, 7, 8, 15] && r.line == [1, 2, 3, 4, 5]
+    assert r.span(s, 0) == (0, 2) && r.span(s, 3) == (8, 14) && r.span(s, 2) == (7, 7)
+    r.build(s, 4)
+    assert r.start == [0, 4, 7, 8, 12, 15] && r.line == [1, 2, 3, 4, 4, 5]
+    assert r.of_byte(0) == 0 && r.of_byte(13) == 4 && r.of_byte(99) == 5
+    r.build("aé日本", 3)
+    assert r.start == [0, 3, 6]
+}
+
+test "the value at a byte" {
+    let s = r#"{"a": [10, 20], "b": "x"}"#
+    let o = opened(s)
+    assert value_at(o.v, 0) == 0
+    assert value_at(o.v, 2) == 1
+    assert value_at(o.v, 7) == 2
+    assert value_at(o.v, 11) == 3
+    assert value_at(o.v, 17) == 4
+    assert value_at(o.v, 22) == 4
+}
+
+test "format and minify touch nothing but white space" {
+    let s = " {\"a\" : [1.0e+5,  \"\\u00e9 \",[ ],{ } ],\n\"a\":{\"x\":12345678901234567890}} "
+    let o = opened(s)
+    let small = std.bytes.Bytes.new()
+    rewrite(s, o.v, 0, mut small)
+    let min = small.to_str()?
+    assert min == "{\"a\":[1.0e+5,\"\\u00e9 \",[],{}],\"a\":{\"x\":12345678901234567890}}"
+    let big = std.bytes.Bytes.new()
+    rewrite(s, o.v, 2, mut big)
+    let pretty = big.to_str()?
+    assert pretty == "{\n  \"a\": [\n    1.0e+5,\n    \"\\u00e9 \",\n    [],\n    {}\n  ],\n  \"a\": {\n    \"x\": 12345678901234567890\n  }\n}\n"
+    let again = opened(pretty)
+    let back = std.bytes.Bytes.new()
+    rewrite(pretty, again.v, 0, mut back)
+    assert back.to_str()? == min
+}
+
+test "copies of a key are found among many keys, the first one is not marked" {
+    let s = std.bytes.Bytes.new()
+    s.push_str("{")
+    for i in 0..5000u64 {
+        if i > 0 { s.push_str(",") }
+        s.push_str(if i % 2 == 0 { "\"same\":" } else if i % 3 == 0 { "\"s\\u0061me\":" } else { "\"k" })
+        if i % 2 != 0 && i % 3 != 0 {
+            s.push_u64(i)
+            s.push_str("\":")
+        }
+        s.push_u64(i)
+    }
+    s.push_str("}")
+    let v = Values.new()
+    let p = Parser.new()
+    p.begin(s)
+    while !p.step(s, mut v, 100000) {}
+    assert p.fault == .None
+    let c = Cards.build(s, v)
+    let same: u64 = 0
+    for i in 0..5000u64 { if i % 2 == 0 || i % 3 == 0 { same += 1 } }
+    assert mark_duplicates(s, mut v, c) == same - 1
+    assert (v.kind[1] & DUP_KEY) == 0 && (v.kind[3] & DUP_KEY) != 0
+}

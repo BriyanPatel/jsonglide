@@ -1,0 +1,96 @@
+/* The opening: a stage that stands still while the page scrolls past. Its camera is in page.ts, the places in world.ts. */
+.world { position: relative; }
+@media (min-width: 901px) { .world { --h: clamp(38px, min(4.5vw, 7.6vh), 88px); } }
+.stage { position: relative; height: 100vh; height: 100svh; overflow: hidden; background: linear-gradient(var(--top), var(--mid) 50%, var(--low)); }
+.moves .world { height: 860vh; } .moves .world:is([data-scenes="compare"], [data-scenes="check"]) { height: 660vh; } .moves .world[data-scenes=""] { height: 400vh; }
+.moves .stage { position: sticky; top: 0; }
+#map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; }
+.on #map { opacity: 1; }
+.goal { position: absolute; top: 0; height: 1px; width: 1px; }
+/* Here the line of the stage goes over into the line of the page. The same share stands in world.ts. */
+.exit { position: absolute; bottom: 0; left: calc(78% - 1px); width: 2px; height: 1px; }
+.place { position: absolute; inset: 0; pointer-events: none; }
+.place [data-pin] { will-change: transform; } .place a { pointer-events: auto; }
+.moves .say { will-change: transform; }
+.moves .place:not(.first) [data-pin] { opacity: 0; }
+
+.line { position: absolute; left: var(--gap); right: var(--gap); top: 37.5%; display: flex; align-items: center; justify-content: center; font-size: var(--h); line-height: 1; font-weight: 500; letter-spacing: -.034em; white-space: nowrap; translate: 0 -50%; }
+.say { display: inline-block; }
+.room { width: 6.4em; flex: none; }
+.side { position: absolute; width: min(380px, calc(50% - 2.16 * var(--h) - 24px)); left: calc(50% + 2.16 * var(--h)); top: calc(37.5% + 1.08 * var(--h)); }
+.side p { color: var(--ink-2); font-size: 17px; line-height: 1.5; letter-spacing: -.006em; text-wrap: pretty; }
+.side .row { margin-top: 24px; } .watch { pointer-events: auto; }
+.lens { position: absolute; left: 0; top: 0; pointer-events: none; transform-origin: 0 0; will-change: transform; opacity: 0; max-width: none; }
+.on .lens { opacity: 1; }
+
+.sum { position: absolute; font-size: clamp(27px, 2.15vw, 38px); font-weight: 480; letter-spacing: -.03em; line-height: 1; white-space: nowrap; }
+.sum b { font-weight: 500; font-size: 1.9em; letter-spacing: -.042em; }
+.sum:first-child { left: var(--gap); } .sum:last-child { right: var(--gap); } .sum { top: max(12.2%, 104px); }
+.steps li { position: absolute; left: calc(var(--x) * 100%); top: 28.4%; }
+.steps p { position: relative; white-space: nowrap; line-height: 1; }
+.steps li::after { content: ""; position: absolute; left: 1px; top: calc(100% + 12px); height: calc(var(--stem) - 100% - 12px); width: 1.5px; background: linear-gradient(color-mix(in srgb, var(--accent) 20%, transparent), var(--accent)); }
+.steps b { display: block; font-weight: 500; font-size: clamp(30px, 2.65vw, 46px); letter-spacing: -.04em; margin-left: -.05em; }
+.steps span { display: block; margin-top: 9px; font-size: 16px; color: var(--ink-2); }
+.steps li:nth-of-type(1) { --x: .262; --stem: 40vh; } .steps li:nth-of-type(2) { --x: .452; --stem: 28.5vh; } .steps li:nth-of-type(3) { --x: .643; --stem: 20vh; } .steps li:nth-of-type(4) { --x: .832; --stem: 14.5vh; }
+.numbers .fine { position: absolute; left: var(--gap); top: 29%; width: 200px; font-size: 15.5px; line-height: 1.42; color: var(--ink-2); }
+
+.words { position: absolute; left: var(--gap); top: 27%; width: min(372px, 29vw); }
+.words h2 { text-wrap: balance; }
+.words p { margin-top: 20px; max-width: 346px; color: var(--ink-2); text-wrap: pretty; } .words .where { margin-top: 14px; }
+
+/* Words are born in the accent and turn to ink. */
+@media (prefers-reduced-motion: no-preference) {
+  .say, .sum, .words h2, .steps b { transition: color 520ms linear; }
+  .moves [data-pin]:not(.here):is(.sum, .steps li) , .moves [data-pin]:not(.here) :is(h2, b) { color: color-mix(in srgb, var(--accent) 78%, var(--top)); }
+  .say { animation: born 620ms 60ms linear backwards; } #say-b { animation-delay: 200ms; }
+  @keyframes born { from { color: var(--accent); } }
+}
+
+#numbers { top: calc(100svh * 2.35); }
+
+/* Before the stage stands, the line is closed. Then the card sets down and the words make room. */
+.moves:not(.on) #say-a { transform: translateX(2.69em); } .moves:not(.on) #say-b { transform: translateX(-2.69em); }
+
+@media (max-width: 900px) {
+  .line { display: block; top: 84px; translate: none; }
+  .say { display: block; width: max-content; }
+  /* On a short screen the card takes the room the buttons leave. */
+  .world { --room: calc(5.95 * var(--h)); } .moves .world { --room: clamp(2.7 * var(--h), 100svh - 326px - 2 * var(--h), 5.95 * var(--h)); }
+  .room { display: block; width: 100%; height: var(--room); translate: 9% 0; }
+  .side { left: var(--gap); right: var(--gap); width: auto; top: calc(84px + 2.25 * var(--h) + var(--room)); }
+  .side p { font-size: 17px; max-width: 460px; } .side .row { margin-top: 20px; }
+  .moves:not(.on) #say-a { transform: translateY(calc(.36 * var(--room))); } .moves:not(.on) #say-b { transform: translateY(calc(-.36 * var(--room))); }
+  .sum { font-size: 25px; top: 86px; } .sum:last-child { right: auto; left: var(--gap); top: 140px; }
+  .numbers .fine { top: 202px; width: 290px; font-size: 15.5px; }
+  .steps b { font-size: 36px; } .steps span { font-size: 15.5px; margin-top: 7px; }
+  .steps li:nth-of-type(-n + 2)::before { content: ""; position: absolute; inset: -30px -46px -26px -40px; background: radial-gradient(closest-side, color-mix(in srgb, var(--mid) 88%, transparent) 30%, transparent); }
+  .steps li:nth-of-type(4) { --x: .58; --stem: 13vh; top: 33.5%; } .steps li:nth-of-type(3) { --x: .09; --stem: 14vh; top: 37.5%; }
+  .steps li:nth-of-type(2) { --x: .54; --stem: 15vh; top: 51%; } .steps li:nth-of-type(1) { --x: .09; --stem: 16vh; top: 59.5%; }
+  .words { top: 90px; right: var(--gap); width: auto; } .words p { margin-top: 14px; max-width: none; } .words .where { margin-top: 8px; }
+  .exit { left: calc(80% - 1px); }
+}
+@media (max-width: 380px) { .side .row { gap: 8px; } .side .button { padding: 0 11px; font-size: 15px; } }
+
+/* Finished pictures instead of movement: for reduced motion, for saved data, and where the stage cannot start. */
+html:not(.moves) .stage { height: auto; overflow: visible; }
+html:not(.moves) :is(#map, .lens) { display: none; }
+html:not(.moves) .place { position: relative; height: 100vh; height: 100svh; min-height: 600px; background: center / cover no-repeat; }
+html:not(.moves) .first { background-image: url(./pic/still-first-light.avif); }
+html:not(.moves) .numbers { background-image: url(./pic/still-numbers-light.avif); }
+html:not(.moves) .feature { background-image: url(./pic/still-compare-light.avif); }
+html:not(.moves) .second { background-image: url(./pic/still-check-light.avif); }
+html:not(.moves)[data-theme="dark"] .first { background-image: url(./pic/still-first-dark.avif); }
+html:not(.moves)[data-theme="dark"] .numbers { background-image: url(./pic/still-numbers-dark.avif); }
+html:not(.moves)[data-theme="dark"] .feature { background-image: url(./pic/still-compare-dark.avif); }
+html:not(.moves)[data-theme="dark"] .second { background-image: url(./pic/still-check-dark.avif); }
+html:not(.moves) #numbers { top: max(100svh, 600px); }
+@media (max-width: 900px) {
+  html:not(.moves) .first { background-image: url(./pic/still-first-phone-light.avif); }
+  html:not(.moves) .numbers { background-image: url(./pic/still-numbers-phone-light.avif); }
+  html:not(.moves) .feature { background-image: url(./pic/still-compare-phone-light.avif); }
+  html:not(.moves) .second { background-image: url(./pic/still-check-phone-light.avif); }
+  html:not(.moves)[data-theme="dark"] .first { background-image: url(./pic/still-first-phone-dark.avif); }
+  html:not(.moves)[data-theme="dark"] .numbers { background-image: url(./pic/still-numbers-phone-dark.avif); }
+  html:not(.moves)[data-theme="dark"] .feature { background-image: url(./pic/still-compare-phone-dark.avif); }
+  html:not(.moves)[data-theme="dark"] .second { background-image: url(./pic/still-check-phone-dark.avif); }
+}

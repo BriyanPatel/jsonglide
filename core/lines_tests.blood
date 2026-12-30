@@ -1,0 +1,147 @@
+namespace atlas
+
+priv fn lines(s: [u8], how: How, budget: u64 = 7) -> State {
+    let st = State.new()
+    st.cam.calm = true
+    st.read_as(s, how)
+    while st.read_on(budget, 0.0) < 2.0 {}
+    st
+}
+
+priv fn many_lines(n: u64) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for i in 0..n {
+        b.push_str("{\"id\":")
+        b.push_u64(i)
+        b.push_str(",\"in\":{\"a\":[1]}}\n")
+    }
+    b.into_vec()
+}
+
+priv fn told(w: Wrong) -> (u32, u32, Fault) { (w.line, w.at - w.from, w.fault) }
+
+test "each line is an item, and a wrong one harms no other" {
+    let text = "\u{feff}{\"a\":1}\r\n\n  [1,\n]\n{\"b\":[\n2 3\n\"x\"\t\n{\"c\":{}}"
+    for budget in [0u64, 1000] {
+        let st = lines(text, .Lines, budget)
+        assert st.ready && st.ln.on && !st.broken
+        assert st.v.len() == 6 && st.c.lines == [1u32, 7, 8]
+        assert st.v.skip[0] == 6 && st.v.up[1] == 0 && st.v.up[5] == 4 && st.v.type_of(3) == STRING
+        assert st.ln.wrong.len() == 4
+        assert told(st.ln.wrong[0]) == (3, 5, .Unclosed)
+        // The comma of the line above does not count here.
+        assert told(st.ln.wrong[1]) == (4, 0, .WantValue)
+        assert told(st.ln.wrong[2]) == (5, 6, .Unclosed)
+        assert told(st.ln.wrong[3]) == (6, 2, .ExtraData)
+        assert st.max_depth == 3
+    }
+}
+
+test "the content decides between JSON and lines" {
+    assert lines("{\"a\":1}\n{\"a\":2}", .JsonFirst).ln.on
+    assert lines("1\n\"two\"\n", .JsonFirst).ln.on
+    assert lines("{\"a\":1}\n[broken", .JsonFirst).ln.on
+    assert lines("{\"a\":1,}\n{\"a\":2}\n[3]\n", .JsonFirst).ln.on
+    assert !lines("{\"a\":1}\n{\"a\":2}", .Json).ln.on
+    // JSON with a mistake stays JSON, or its fault would be told in the wrong words.
+    for s in ["{\"a\":1}\n}", "{\"a\":1} {\"a\":2}", "[\n{\"a\":1}\n{\"a\":2}\n{\"a\":3}\n]", "{\n\"a\":1\n}\n{\n}", "[1,2]\nend", "[\n1,\n2,\n]"] {
+        let st = lines(s, .JsonFirst)
+        assert !st.ln.on && st.broken
+    }
+    // A name can promise lines where there is one document, broken over several of them.
+    let whole = lines("[\n1,\n2\n]", .LinesFirst)
+    assert whole.ready && !whole.ln.on && whole.v.len() == 3
+    assert lines("not json\n{\"a\":1}\n", .LinesFirst).ln.on
+    let none = lines("started\nstopped\n", .LinesFirst)
+    assert none.ln.on && none.broken && !none.ready && none.fault == .BadWord && none.ln.wrong.len() == 2
+    assert lines("\n \n", .Lines).fault == .Empty
+}
+
+test "edits keep the places of wrong lines, and typing a mistake keeps the map" {
+    let st = lines("[1]\noops\n[2]\n", .Lines)
+    assert st.edit(2, "12345", 0.0) == .None && text_of(st) == "[12345]\noops\n[2]\n"
+    assert st.ln.wrong[0].from == 8 && st.ln.wrong[0].at == 8 && st.ln.wrong[0].to == 12
+    assert st.edit(4, "7", 0.0) == .None && st.ln.wrong[0].from == 8
+    st.retype("[12345]\noops\n[7\n", 1.0)
+    assert st.read_on(1000, 1.0) == 3.0 && st.broken && st.fault == .Unclosed && st.fault_at == 15 && st.v.len() == 5
+    st.retype("[12345]\ntrue\n[7\n", 2.0)
+    // One mistake went and one came: as many as before, so the rest is shown.
+    assert st.read_on(1000, 2.0) == 2.0 && st.c.lines == [1u32, 2] && st.ln.wrong[0].line == 3
+    for _i in 0..4u64 {
+        if st.step_back(false, 3.0) == 2 { while st.read_on(5, 3.0) < 2.0 {} }
+    }
+    assert text_of(st) == "[1]\noops\n[2]\n" && !st.broken && st.ln.wrong[0].from == 4 && st.c.lines == [1u32, 3]
+}
+
+test "a long file folds into groups that lines are found in" {
+    let st = lines(many_lines(2500), .Lines, 100_000)
+    assert st.c.batch == 100 && st.c.shown == 26 && st.c.members[0] == 2500
+    let g = st.c.up[st.c.of[1].to_u64()].to_u64()
+    assert st.c.has(g, GROUP) && st.c.members[g] == 100 && st.c.first_line(g) == 1 && st.c.last_line(g) == 100
+    let all = st.v.len()
+    // Down from the last item of a group leads into the next one, up leads back.
+    let at = 1u64 + 99 * 5
+    st.sel = at.to_u32()
+    st.reveal(at, true, 0.0)
+    assert st.c.shown == 26 + 300
+    for _i in 0..4u64 { st.walk(1, 0.0) }
+    assert st.sel == at.to_u32() + 4 && st.c.shown == 26 + 300
+    st.walk(1, 0.0)
+    assert st.sel == at.to_u32() + 5 && st.c.shown == 26 + 600
+    st.walk(0, 0.0)
+    assert st.sel == at.to_u32()
+    st.walk(2, 0.0)
+    assert st.sel == 0
+    // A group is no level. It opens with everything, and closes over a selection inside it.
+    st.fold_from(2, 0.0)
+    assert !st.c.has(g, FOLDED) && st.level(st.c.of[1].to_u64()) == 1 && st.c.shown == 26 + 400
+    st.fold_from(std.u32.MAX, 0.0)
+    assert st.c.shown == st.c.len()
+    st.sel = 3
+    st.toggle(g, 0.0)
+    assert st.sel == NONE
+    st.fold_from(1, 0.0)
+    assert st.c.shown == 26 && st.v.len() == all
+    // The head of a group is not a value.
+    st.cam.x = st.c.x[g]
+    st.cam.y = st.c.y[g]
+    st.cam.z = 1.0
+    let p = st.probe(st.cam.vw * 0.5 + 10.0, st.cam.vh * 0.5 + 10.0)
+    assert p.part == 5 && p.card == g.to_u32()
+}
+
+test "a very long file has groups of groups" {
+    let st = lines(many_lines(10_150), .Lines, 1 << 20)
+    assert st.c.batch == 10_000 && st.c.layers == 2 && st.c.shown == 3
+    let last = st.v.len() - 5
+    st.sel = last.to_u32()
+    st.reveal(last, true, 0.0)
+    // The two top groups, the two inside the second one, and what is in the last of those.
+    assert st.c.shown == 1 + 2 + 2 + 50 * 3 && st.level(st.c.of[last].to_u64()) == 1
+    // Up from line 10,001 over both layers to line 10,000.
+    let first = 1u64 + 10_000 * 5
+    st.sel = first.to_u32()
+    st.walk(0, 0.0)
+    assert st.sel == first.to_u32() - 5
+    st.walk(2, 0.0)
+    assert st.sel == 0
+    let text = std.bytes.Bytes.new()
+    st.letters(st.c.up[st.c.of[last].to_u64()], T_GROUP, mut text)
+    st.letters(1_002_003, T_LINE, mut text)
+    assert text.view_of().eq("Lines 10,101–10,150Line 1,002,003")
+}
+
+test "lines become a list and back" {
+    let st = lines("[ 1, 2.50 ]\nbad\n\"a\"", .Lines)
+    let list = std.bytes.Bytes.new()
+    assert st.write_items(false, 0, 1, mut list) == 4
+    assert st.write_items(false, 4, 100, mut list) == 5
+    assert list.view_of().eq(b"[ 1, 2.50 ],\n\"a\"")
+    let same = std.bytes.Bytes.new()
+    st.rewrite(2, mut same)
+    assert same.view_of().eq(b"[1,2.50]\nbad\n\"a\"")
+    let back = std.bytes.Bytes.new()
+    let _ = open("[{\"a\" : [1,\n2]}, 7]").write_items(true, 0, 1000, mut back)
+    let _ = open("{\"a\": {} }").write_items(true, 0, 1000, mut back)
+    assert back.view_of().eq(b"{\"a\":[1,2]}\n7\n{\"a\":{}}\n")
+}

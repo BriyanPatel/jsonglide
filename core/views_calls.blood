@@ -1,0 +1,184 @@
+/// The tree and the table for the host, see `web/views/`. Answers are -1.0 when a view has to be
+/// started again because values have other numbers now. Lists of numbers wait in `Views.out`.
+namespace atlas.views_calls
+
+/// Runs `f` on the views, which are part of the document they look at.
+priv fn with_views(h: u64, f: (atlas.State, mut atlas.Views) -> f64) -> f64 {
+    std.hot.try_with_box_mut<atlas.State, f64>(h) { mut st =>
+        if !st.ready { return -1.0 }
+        let views = std.mem.replace(mut st.views, atlas.Views.new())
+        views.out.clear()
+        let answer = f(st, mut views)
+        st.views = move views
+        answer
+    } ?? -1.0
+}
+
+/// Copies the numbers of the last call.
+@export("atlas_views_out")
+pub fn atlas_views_out(h: u64, mut out: [u32]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        let n = std.num.min(st.views.out.len(), out.len())
+        for i in 0..n { out[i] = st.views.out[i] }
+        n.to_u32()
+    } ?? 0
+}
+
+/// The text of a value in about `cap` cells: 0 its key, 1 short for the table, 2 for the tree with
+/// what is in it, 3 for the tree without.
+@export("atlas_views_text")
+pub fn atlas_views_text(h: u64, value: u32, role: u32, cap: u32, mut out: [u8]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        let i = value.to_u64()
+        if i >= st.v.len() { return 0 }
+        let b = std.bytes.Bytes.new()
+        if role > 0 {
+            st.short(i, cap.to_u64(), role, mut b)
+        } else if st.v.has_key(i) {
+            st.name(i, cap.to_u64(), mut b)
+        }
+        let from: [u8] = b.view_of()
+        for k in 0..std.num.min(from.len(), out.len()) { out[k] = from[k] }
+        from.len().to_u32()
+    } ?? 0
+}
+
+/// Turns numbers of values into their signs, see [[atlas.State.signs]].
+@export("atlas_views_signs")
+pub fn atlas_views_signs(h: u64, mut values: [u32]) -> u32 {
+    std.hot.try_with_box<atlas.State, u32>(h) { st =>
+        for k in 0..values.len() { values[k] = if values[k].to_u64() < st.v.len() { st.signs(values[k].to_u64()) } else { 0 } }
+        1
+    } ?? 0
+}
+
+/// The tree: 0 begins, or goes on with a changed document, 1 opens or closes branch `a`, 2 the same
+/// with all below it, 3 opens all above level `a`, 4 opens what hides value `a`. These answer how
+/// many rows there are. 5 answers the row of value `a`, or -2.0. 6 hands over `b` rows from `a` on.
+@export("atlas_tree")
+pub fn atlas_tree(h: u64, what: u32, a: u32, b: u32) -> f64 {
+    with_views(h) { st, mut views =>
+        let i = a.to_u64()
+        if what == 0 {
+            if views.tree.version != st.version { views.tree.start(st) }
+            return views.tree.size.to_f64()
+        }
+        if views.tree.version != st.version || ((what < 3 || what == 4 || what == 5) && i >= st.v.len()) { return -1.0 }
+        match what {
+            1 => views.tree.toggle(st, i, false),
+            2 => views.tree.toggle(st, i, true),
+            3 => {
+                views.tree.level(st, a)
+                views.tree.build(st)
+            }
+            4 => views.tree.reveal(st, i),
+            5 => {
+                let row = views.tree.row_of(st, i)
+                return if row == std.u64.MAX { -2.0 } else { row.to_f64() }
+            }
+            _ => views.tree.rows(st, i, b.to_u64(), mut views.out),
+        }
+        views.tree.size.to_f64()
+    }
+}
+
+/// Begins long work on tables: 0 looks for lists, 1 reads the table of value `a`, 2 sorts by column
+/// `a`, downwards when `b` is 1. [[atlas_table_step]] then does it.
+@export("atlas_table_begin")
+pub fn atlas_table_begin(h: u64, what: u32, a: u32, b: u32) -> f64 {
+    with_views(h) { st, mut views =>
+        if what == 0 {
+            views.table.look(st)
+        } else if what == 1 {
+            if a.to_u64() >= st.v.len() { return -1.0 }
+            views.table.begin(st, a.to_u64())
+        } else {
+            if views.table.version != st.version || (a < atlas.BY_KEY && a.to_u64() >= views.table.cols.len()) { return -1.0 }
+            views.table.sort(a, b == 1)
+        }
+        0.0
+    }
+}
+
+/// Begins to filter, see [[atlas.Table.filter]]. The step for it is 3.
+@export("atlas_table_filter")
+pub fn atlas_table_filter(h: u64, text: [u8], col: u32, how: u32) -> f64 {
+    with_views(h) { _st, mut views =>
+        if col != atlas.NONE && col.to_u64() >= views.table.cols.len() { return -1.0 }
+        views.table.filter(text, col, how)
+        0.0
+    }
+}
+
+/// Goes on for about `budget` values. Answers the share done, or 2.0 at the end. The lists are then
+/// handed over as value and members of each.
+@export("atlas_table_step")
+pub fn atlas_table_step(h: u64, what: u32, budget: u32) -> f64 {
+    with_views(h) { st, mut views =>
+        if views.table.version != st.version { return -1.0 }
+        let n = budget.to_u64()
+        match what {
+            0 => {
+                let done = views.table.look_on(st, n)
+                if done == 2.0 {
+                    for (_rank, value) in views.table.best {
+                        views.out.push(value)
+                        views.out.push(st.c.members[st.c.of[value.to_u64()].to_u64()])
+                    }
+                }
+                done
+            }
+            1 => views.table.step(st, n),
+            2 => views.table.sort_on(st, n),
+            _ => views.table.filter_on(st, n),
+        }
+    }
+}
+
+/// Asks the table: 0 hands over rows, columns, rows that the filter keeps and values without a
+/// column. 1 hands over the columns, five numbers each: a value with its key or `NONE`, which of
+/// equal keys or which position, bytes of the longest value, how many rows have it, and a bit for
+/// each type. 2 hands over the position, row and column of value `a`, or answers -2.0 when it is in
+/// another list. 3 answers the nearest list around value `a`, or -2.0.
+@export("atlas_table_ask")
+pub fn atlas_table_ask(h: u64, what: u32, a: u32) -> f64 {
+    with_views(h) { st, mut views =>
+        if what == 3 {
+            let list = if a.to_u64() < st.v.len() { st.list_around(a.to_u64()) } else { atlas.NONE }
+            return if list == atlas.NONE { -2.0 } else { list.to_f64() }
+        }
+        if views.table.version != st.version { return -1.0 }
+        if what == 0 {
+            views.out.push(views.table.rows.len().to_u32())
+            views.out.push(views.table.cols.len().to_u32())
+            views.out.push(views.table.shown.len().to_u32())
+            views.out.push(std.num.min(views.table.left, 4294967295).to_u32())
+        } else if what == 1 {
+            for c in views.table.cols {
+                views.out.push(c.key)
+                views.out.push(c.nth)
+                views.out.push(c.most)
+                views.out.push(c.filled)
+                views.out.push(c.types)
+            }
+        } else {
+            if a.to_u64() >= st.v.len() { return -2.0 }
+            let (pos, row, col) = views.table.find(st, a.to_u64())
+            views.out.push(pos)
+            views.out.push(row)
+            views.out.push(col)
+            if row == atlas.NONE { return -2.0 }
+        }
+        0.0
+    }
+}
+
+/// Hands over a part of the table, see [[atlas.Table.cells]].
+@export("atlas_table_cells")
+pub fn atlas_table_cells(h: u64, from: u32, count: u32, first: u32, wide: u32) -> f64 {
+    with_views(h) { st, mut views =>
+        if views.table.version != st.version { return -1.0 }
+        views.table.cells(st, from.to_u64(), count.to_u64(), first.to_u64(), wide.to_u64(), mut views.out)
+        0.0
+    }
+}

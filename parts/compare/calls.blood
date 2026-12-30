@@ -1,0 +1,351 @@
+/// What JavaScript can call. A handle names one comparison. See `web/tools/compare/work.js`.
+namespace compare
+
+pub struct State {
+    old: Side
+    new: Side
+    w: Wish
+    m: Merge
+    t: Table
+    /// The step at work, see `State.step`.
+    phase: u32
+    /// How far the numbers of each side are made: 0 not read, 1 read, 2 keys, 3 all.
+    ready: (u32, u32)
+    /// Whether the numbers of the values tell how numbers are written.
+    exact: bool
+    patch: Patch
+    proof: Proof
+    task: u32
+    names: Vec<u8>
+}
+
+priv fn number_or(x: u32) -> f64 { if x == NONE { -1.0 } else { x.to_f64() } }
+
+priv fn hand(from: [u8], skip: u64, mut out: [u8]) -> u32 {
+    if skip >= from.len() { return 0 }
+    let n = std.num.min(out.len(), from.len() - skip)
+    let _ = std.slice.copy_bytes(mut out[0..n], from[skip..skip + n])
+    n.to_u32()
+}
+
+@export("compare_new")
+pub fn compare_new(low: u32, high: u32) -> u64 {
+    std.hot.box_new<State>(State {
+        old: Side.new(), new: Side.new(), w: Wish { exact: false, by: 0, key: [], seed: mix((high.to_u64() << 32) | low.to_u64()) }, m: Merge.new(), t: Table.new(),
+        phase: 0, ready: (0, 0), exact: false, patch: Patch.new(), proof: Proof.new(), task: 0, names: [],
+    })
+}
+
+/// Copies a document in, 0 the old one, 1 the new one.
+@export("compare_load")
+pub fn compare_load(h: u64, which: u32, text: [u8]) -> u32 {
+    std.hot.try_with_box_mut<State, u32>(h) { mut st =>
+        if which == 0 { st.old.load(text) } else { st.new.load(text) }
+        if which == 0 { st.ready.0 = 0 } else { st.ready.1 = 0 }
+        st.m = Merge.new()
+        1
+    } ?? 0
+}
+
+@export("compare_swap")
+pub fn compare_swap(h: u64) -> u32 {
+    std.hot.try_with_box_mut<State, u32>(h) { mut st =>
+        let was = std.mem.replace(mut st.old, Side.new())
+        st.old = std.mem.replace(mut st.new, move was)
+        st.ready = (st.ready.1, st.ready.0)
+        1
+    } ?? 0
+}
+
+/// Starts to compare. `exact`: 1 and 1.0 are different. `by`: see `Wish`.
+@export("compare_start")
+pub fn compare_start(h: u64, exact: u32, by: u32, key: [u8]) -> u32 {
+    std.hot.try_with_box_mut<State, u32>(h) { mut st =>
+        let was = st.exact
+        st.w.exact = exact == 1
+        st.w.by = by
+        st.w.key = key.to_vec()
+        if was != st.w.exact {
+            // The numbers of the values are made anew, those of the keys stay.
+            if st.ready.0 >= 2 {
+                st.ready.0 = 2
+                st.old.at = 0
+            }
+            if st.ready.1 >= 2 {
+                st.ready.1 = 2
+                st.new.at = 0
+            }
+        }
+        st.exact = st.w.exact
+        st.m = Merge.new()
+        st.patch = Patch.new()
+        st.proof = Proof.new()
+        st.task = 0
+        st.phase = 0
+        1
+    } ?? 0
+}
+
+/// Makes the numbers of one side. Answers true at the end.
+priv fn prepare(mut s: Side, mut ready: u32, mut t: Table, w: Wish, budget: u64) -> bool {
+    if ready == 0 {
+        if s.p.step(s.d, mut s.v, budget) {
+            if s.p.fault == .None {
+                ready = 1
+                s.at = 0
+            } else {
+                return true
+            }
+        }
+    } else if ready == 1 {
+        // Repeated keys need all keys, so this goes twice over the values.
+        if s.k.len() < s.v.len() || s.v.len() == 0 {
+            if s.number_keys(budget / 8, w.seed) { s.at = 0 }
+        } else if s.number_repeats(mut t, budget / 8) {
+            ready = 2
+            s.at = 0
+        }
+    } else if ready == 2 {
+        if s.number_values(w.exact, budget / 8, w.seed) {
+            ready = 3
+            s.at = 0
+        }
+    }
+    ready == 3
+}
+
+/// Goes on for about `budget` bytes. Answers the share done, 2 at the end, 3 when a document
+/// cannot be read.
+@export("compare_step")
+pub fn compare_step(h: u64, budget: u32) -> f64 {
+    std.hot.try_with_box_mut<State, f64>(h) { mut st =>
+        let n = budget.to_u64()
+        if st.phase < 2 {
+            let done = if st.phase == 0 { prepare(mut st.old, mut st.ready.0, mut st.t, st.w, n) } else { prepare(mut st.new, mut st.ready.1, mut st.t, st.w, n) }
+            let (fault, at, all, ready) = if st.phase == 0 { (st.old.p.fault, st.old.p.at, st.old.d.len(), st.ready.0) } else { (st.new.p.fault, st.new.p.at, st.new.d.len(), st.ready.1) }
+            if fault != .None { return 3.0 }
+            if done { st.phase += 1 }
+            let part = if done { 0.0 } else if ready == 0 { 0.5 * at.to_f64() / std.f64.max(all.to_f64(), 1.0) } else { 0.5 + 0.12 * ready.to_f64() }
+            return (st.phase.to_f64() + part) * 0.4
+        }
+        if st.phase == 2 {
+            if st.m.step(mut st.old, mut st.new, st.w, n) { st.phase = 3 }
+            return if st.phase == 3 { 2.0 } else { 0.8 + 0.2 * std.f64.min(1.0, st.m.out.len().to_f64() / (st.new.d.len() + 1).to_f64()) }
+        }
+        2.0
+    } ?? 3.0
+}
+
+/// Writes the patch and proves it. Answers like [[compare_step]], and 3 when the proof fails.
+@export("compare_patch")
+pub fn compare_patch(h: u64, budget: u32) -> f64 {
+    std.hot.try_with_box_mut<State, f64>(h) { mut st =>
+        let n = budget.to_u64()
+        if st.phase != 3 { return 3.0 }
+        if st.task == 0 {
+            if st.patch.step(st.old, st.new, st.w.seed, n) {
+                st.proof = Proof.new()
+                st.proof.p.load(st.patch.out.view_of())
+                st.task = 1
+            }
+            return 0.2
+        }
+        if st.task == 5 { return if st.proof.wrong { 3.0 } else { 2.0 } }
+        if st.task < 4 {
+            let ready = st.task - 1
+            if prepare(mut st.proof.p, mut ready, mut st.t, st.w, n) { ready = 3 }
+            if st.proof.p.p.fault != .None { st.proof.wrong = true }
+            st.task = if st.proof.wrong { 5 } else { ready + 1 }
+            return 0.3 + 0.1 * st.task.to_f64()
+        }
+        if st.proof.step(st.old, st.new, st.w.seed, n / 256 + 1) { st.task = 5 }
+        0.8
+    } ?? 3.0
+}
+
+/// Facts: which side cannot be read or -1, fault byte, line, column, merged bytes, merged values,
+/// differences, added, removed, changed, rewritten numbers, the first of them, moved items, lists
+/// matched by each key, by the asked one, lists where that failed, patch operations, objects
+/// written as a whole, values of the old and of the new document, bytes of both.
+@export("compare_facts")
+pub fn compare_facts(h: u64, mut info: [f64]) -> u32 {
+    std.hot.try_with_box<State, u32>(h) { st =>
+        let bad: u32 = if st.old.p.fault != .None { 0 } else if st.new.p.fault != .None { 1 } else { NONE }
+        info[0] = number_or(bad)
+        if bad != NONE {
+            let at = if bad == 0 { st.old.p.fault_at } else { st.new.p.fault_at }
+            let (line, column) = if bad == 0 { atlas.line_col(st.old.d, at) } else { atlas.line_col(st.new.d, at) }
+            info[1] = at.to_f64()
+            info[2] = line.to_f64()
+            info[3] = column.to_f64()
+        }
+        info[4] = st.m.out.len().to_f64()
+        info[5] = st.m.from.len().to_f64()
+        info[6] = st.m.kind.len().to_f64()
+        let kinds: [u8; 3] = [ADDED, REMOVED, CHANGED]
+        for i in 0..3u64 {
+            let n: u64 = 0
+            for k in st.m.kind { if k == kinds[i] { n += 1 } }
+            info[7 + i] = n.to_f64()
+        }
+        info[10] = st.m.rewritten.to_f64()
+        info[11] = number_or(st.m.first_rewritten)
+        info[12] = st.m.moved.to_f64()
+        for i in 0..6u64 { info[13 + i] = st.m.by[i].to_f64() }
+        info[19] = st.m.without.to_f64()
+        info[20] = st.patch.ops.to_f64()
+        info[21] = st.patch.whole.to_f64()
+        info[22] = st.old.v.len().to_f64()
+        info[23] = st.new.v.len().to_f64()
+        info[24] = st.old.d.len().to_f64()
+        info[25] = st.new.d.len().to_f64()
+        1
+    } ?? 0
+}
+
+/// Copies text from byte `skip` on: 0 the merged document, 1 the patch, 2 the keys that list items
+/// have, 3 what is wrong with a document that cannot be read. Answers how many bytes.
+@export("compare_text")
+pub fn compare_text(h: u64, what: u32, skip: u32, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<State>(h) else { return 0 }
+    if what == 2 && st.names.is_empty() { st.names = names(st.old, st.new) }
+    let words = std.bytes.Bytes.new()
+    if what == 3 { words.push_str(if st.old.p.fault != .None { st.old.p.fault.message() } else { st.new.p.fault.message() }) }
+    let n = hand(if what == 0 { st.m.out.view_of() } else if what == 1 { st.patch.out.view_of() } else if what == 2 { st.names.view_of() } else { words.view_of() }, skip.to_u64(), mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    n
+}
+
+/// Copies numbers: 0 kind, 1 value on the map, 2 old and 3 new value of each difference, 4 places
+/// of list items, two numbers each, 5 for each value on the map its new value, or the old one with the
+/// top bit, 6 its old value or `NONE`. Answers how many there are.
+@export("compare_column")
+pub fn compare_column(h: u64, what: u32, mut out: [u32]) -> u32 {
+    std.hot.try_with_box<State, u32>(h) { st =>
+        if what == 0 {
+            for i in 0..std.num.min(out.len(), st.m.kind.len()) { out[i] = st.m.kind[i].to_u32() }
+            return st.m.kind.len().to_u32()
+        }
+        let from: [u32] = if what == 1 { st.m.at } else if what == 2 { st.m.a } else if what == 3 { st.m.b } else if what == 4 { st.m.places } else if what == 5 { st.m.from } else { st.m.was }
+        for i in 0..std.num.min(out.len(), from.len()) { out[i] = from[i] }
+        from.len().to_u32()
+    } ?? 0
+}
+
+priv fn State.size(st: State, i: u64) -> u64 {
+    if st.m.b[i] != NONE { st.new.end(st.m.b[i].to_u64()) - st.m.b[i].to_u64() } else { st.old.end(st.m.a[i].to_u64()) - st.m.a[i].to_u64() }
+}
+
+/// Every value on the map that belongs to a difference of one kind. Answers how many there are.
+@export("compare_marks")
+pub fn compare_marks(h: u64, kind: u32, mut out: [u32]) -> u32 {
+    std.hot.try_with_box<State, u32>(h) { st =>
+        let n: u64 = 0
+        for i in 0..st.m.kind.len() {
+            if st.m.kind[i].to_u32() != kind { continue }
+            let size = st.size(i)
+            if n + size <= out.len() { for k in 0..size { out[n + k] = st.m.at[i] + k.to_u32() } }
+            n += size
+        }
+        n.to_u32()
+    } ?? 0
+}
+
+priv fn about(s: Side, x: u32, mut info: [f64], at: u64) {
+    if x == NONE { return }
+    let i = x.to_u64()
+    let n: u64 = 0
+    let k = i + 1
+    while k < s.end(i) {
+        n += 1
+        k = s.end(k)
+    }
+    info[at] = s.type_of(i).to_f64()
+    info[at + 1] = n.to_f64()
+    info[at + 2] = (s.v.val_b[i] - s.v.val_a[i]).to_f64()
+}
+
+/// About a value on the map: its old value or -1, its new value or -1, the difference it belongs
+/// to or -1, then for the old and for the new value kind, members and bytes.
+@export("compare_value")
+pub fn compare_value(h: u64, value: u32, mut info: [f64]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<State>(h) else { return 0 }
+    let known = value.to_u64() < st.m.from.len()
+    if known { do_value(st, value, mut info) }
+    let _ = std.hot.try_box_put(h, move st)
+    if known { 1 } else { 0 }
+}
+
+priv fn do_value(st: State, value: u32, mut info: [f64]) {
+    let from = st.m.from[value.to_u64()]
+    let b = if (from & OLD) != 0 { NONE } else { from }
+    let a = st.m.was[value.to_u64()]
+    info[0] = number_or(a)
+    info[1] = number_or(b)
+    let lo: u64 = 0
+    let hi = st.m.at.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if st.m.at[mid] <= value { lo = mid + 1 } else { hi = mid }
+    }
+    info[2] = if lo > 0 && value.to_u64() < st.m.at[lo - 1].to_u64() + st.size(lo - 1) { (lo - 1).to_f64() } else { -1.0 }
+    about(st.old, a, mut info, 3)
+    about(st.new, b, mut info, 6)
+}
+
+/// The path of a value of the old (0) or the new (1) document.
+@export("compare_path")
+pub fn compare_path(h: u64, side: u32, value: u32, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<State>(h) else { return 0 }
+    let b = std.bytes.Bytes.new()
+    let i = value.to_u64()
+    if side == 0 { if i < st.old.v.len() { atlas.put_path(st.old.d, st.old.v, i, mut b) } } else if i < st.new.v.len() { atlas.put_path(st.new.d, st.new.v, i, mut b) }
+    let _ = hand(b.view_of(), 0, mut out)
+    let _ = std.hot.try_box_put(h, move st)
+    b.len().to_u32()
+}
+
+/// Copies a value as it is written, from one of its bytes on.
+@export("compare_raw")
+pub fn compare_raw(h: u64, side: u32, value: u32, from: u32, mut out: [u8]) -> u32 {
+    let .Some(st) = std.hot.try_box_take<State>(h) else { return 0 }
+    let i = value.to_u64()
+    let n: u32 = 0
+    if side == 0 { if i < st.old.v.len() { n = hand(st.old.raw(i), from.to_u64(), mut out) } } else if i < st.new.v.len() { n = hand(st.new.raw(i), from.to_u64(), mut out) }
+    let _ = std.hot.try_box_put(h, move st)
+    n
+}
+
+/// Keys with a text or a number in the first item of a list, as a JSON list, the most used first.
+priv fn names(old: Side, new: Side) -> Vec<u8> {
+    // The number of the key, how often, and where it stands: the side and the value.
+    let found: Vec<(u64, u32, u64, u64)> = []
+    let kids: Vec<u32> = []
+    for turn in 0..2u64 {
+        let s = if turn == 0 { new } else { old }
+        let lists: u64 = 0
+        for i in 0..s.v.len() {
+            if s.type_of(i) != atlas.ARRAY || s.end(i) == i + 1 || s.type_of(i + 1) != atlas.OBJECT { continue }
+            lists += 1
+            if lists > 20000 { break }
+            few(s, i + 1, 40, mut kids)
+            for x in kids {
+                let k = x.to_u64()
+                if s.type_of(k) != atlas.STRING && s.type_of(k) != atlas.NUMBER { continue }
+                let at = for q in 0..found.len() { if found[q].0 == s.k[k] { break q } } else { found.len() }
+                if at < found.len() { found[at].1 += 1 } else if at < 60 { found.push((s.k[k], 1, turn, k)) }
+            }
+        }
+    }
+    let b = std.bytes.Bytes.new()
+    b.push_byte('[')
+    for _n in 0..found.len() {
+        let top: u64 = 0
+        for q in 0..found.len() { if found[q].1 > found[top].1 { top = q } }
+        if b.len() > 1 { b.push_byte(',') }
+        b.push_bytes(if found[top].2 == 0 { new.raw_key(found[top].3) } else { old.raw_key(found[top].3) })
+        found[top].1 = 0
+    }
+    b.push_byte(']')
+    b.into_vec()
+}

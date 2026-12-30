@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: JSONGlide</title>
+<meta name="description" content="What the JSONGlide app and its website do with your data. The app sends nothing. The website counts visits. In countries that require it, it asks you first.">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://jsonglide.keyframery.com/privacy/">
+<link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml">
+<script>
+  (() => { let c = null; try { c = localStorage.getItem('jsonglide.site.theme'); } catch {} document.documentElement.dataset.theme = c || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); document.documentElement.classList.add('js'); })();
+</script>
+<link rel="stylesheet" href="/src/look.css">
+<link rel="stylesheet" href="/src/note.css">
+</head>
+<body>
+<main class="note">
+  <a class="mark" href="%BASE_URL%" aria-label="Back to JSONGlide">{{logo}}</a>
+  <h1>Privacy</h1>
+
+  <h2>The app</h2>
+  <p>The app sends nothing. Your file is read in the browser tab and stays there. A rule inside the app tells your browser to refuse every connection. The app has no analytics, for anybody.</p>
+
+  <h2>This website</h2>
+  <!-- analytics -->
+  <p>The landing page counts visits with Google Analytics. Whether it asks you first depends on where you are.</p>
+  <ul>
+    <li>In the European Union, Iceland, Liechtenstein, Norway, the United Kingdom and Switzerland it asks. Until you say yes it sets no cookie and contacts nobody except the server it came from. The same holds when your country is not known.</li>
+    <li>Everywhere else counting starts by itself once the page has loaded. You can switch it off.</li>
+  </ul>
+  <x-lit class="switch"><p>In this browser, counting is: <b id="ask-state">Off</b></p><button class="chip" type="button" id="ask-again">Switch on</button></x-lit>
+  <p>To know which of the two applies, the page asks its own server for one word, “ask” or “count”. The server picks it by the country your connection comes from. The page never learns the country, and nothing about it is stored.</p>
+  <p>While counting is on, Google receives:</p>
+  <ul>
+    <li>that you opened the landing page, for how long, and which website you came from</li>
+    <li>clicks on “Open the app” and on links to GitHub and Keyframery, with the place of the link on the page</li>
+    <li>a random number from a cookie, to tell new visitors from returning ones</li>
+    <li>what every request carries: your IP address, and the kind of browser and device</li>
+  </ul>
+  <p>Google never receives what you type, search, edit or drop. Its script runs in a sealed frame that cannot see the rest of the page. Advertising features are switched off.</p>
+  <p>The cookie is called <code>_ga</code> and lasts up to two years. It is shared with keyframery.com, which is made by the same person, to see when someone visits both sites. If keyframery.com has already set it, this page uses the same one.</p>
+  <p>If you answer or use the switch, your choice is stored in your browser and applies wherever you are. The same switch is <a href="%BASE_URL%#foot">at the foot of the landing page</a>. Switching off stops the counting and deletes the cookie, unless keyframery.com had set it: then it belongs to your answer there. If your browser sends the Global Privacy Control signal, nothing is counted and nobody asks.</p>
+  <p>The app and this website share one address. So your browser may send the cookie along when it loads the app from the server. The app does not use it.</p>
+  <!-- /analytics -->
+  <!-- no-analytics
+  <p>This website has no analytics, sets no cookies and contacts nobody except the server it came from.</p>
+  /no-analytics -->
+
+  <h2>The server</h2>
+  <p>The website is hosted by <a href="https://www.netlify.com/privacy/">Netlify</a>. Like any host, it sees your IP address and which page you asked for.</p>
+
+  <h2>Questions</h2>
+  <p>Write to <a href="mailto:briyan@keyframery.com">briyan@keyframery.com</a>.</p>
+</main>
+<!-- analytics -->
+<script type="module" src="/src/privacy.ts"></script>
+<!-- /analytics -->
+</body>
+</html>

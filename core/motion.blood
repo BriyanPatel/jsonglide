@@ -1,0 +1,131 @@
+/// Card motion. Every card is a critically damped spring sharing one clock, in closed form, so a
+/// frame only works out the cards it draws. A new change can start at any moment: it picks up each
+/// card where it is and at the speed it has, so nothing ever jumps.
+namespace atlas
+
+/// Stiffness in 1/s. About 0.35 s to look settled.
+pub const OMEGA: f64 = 15.0
+pub const FADE: f64 = 13.0
+pub const SETTLED: f64 = 1.25
+/// Above this many cards a change is shown at once, without motion.
+pub const MOTION_CAP: u64 = 400_000
+
+pub struct Motion {
+    pub on: bool
+    pub start: f64
+    /// Terms of the closed form for the current frame.
+    pub near: f64
+    pub speed: f64
+    pub fade: f64
+    pub fx: Vec<f64>
+    pub fy: Vec<f64>
+    pub vx: Vec<f64>
+    pub vy: Vec<f64>
+    /// Opacity the card started from.
+    pub fa: Vec<f64>
+    /// Size the subtree had.
+    pub fw: Vec<f64>
+    pub fh: Vec<f64>
+}
+
+pub fn Motion.new() -> Motion {
+    Motion { on: false, start: 0.0, near: 0.0, speed: 0.0, fade: 0.0, fx: [], fy: [], vx: [], vy: [], fa: [], fw: [], fh: [] }
+}
+
+pub fn Motion.tick(mut m: Motion, now: f64) {
+    if !m.on { return }
+    let t = std.f64.max(0.0, (now - m.start) / 1000.0)
+    if t >= SETTLED {
+        m.on = false
+        return
+    }
+    let e = (-OMEGA * t).exp()
+    m.near = (1.0 + OMEGA * t) * e
+    m.speed = t * e
+    m.fade = (-FADE * t).exp()
+}
+
+@inline
+pub fn Motion.x(m: Motion, c: Cards, i: u64) -> f64 {
+    if m.on { c.x[i] + (m.fx[i] - c.x[i]) * m.near + m.vx[i] * m.speed } else { c.x[i] }
+}
+
+@inline
+pub fn Motion.y(m: Motion, c: Cards, i: u64) -> f64 {
+    if m.on { c.y[i] + (m.fy[i] - c.y[i]) * m.near + m.vy[i] * m.speed } else { c.y[i] }
+}
+
+@inline
+pub fn Motion.alpha(m: Motion, c: Cards, i: u64) -> f64 {
+    let goal = if c.has(i, HIDDEN) { 0.0 } else { 1.0 }
+    if m.on { goal + (m.fa[i] - goal) * m.fade } else { goal }
+}
+
+@inline
+pub fn Motion.span(m: Motion, c: Cards, i: u64) -> (f64, f64) {
+    if !m.on { return (c.sw[i], c.sh[i]) }
+    (c.sw[i] + (m.fw[i] - c.sw[i]) * m.near, c.sh[i] + (m.fh[i] - c.sh[i]) * m.near)
+}
+
+/// A snapshot of where every card is and how fast it moves.
+pub struct Pose {
+    pub x: Vec<f64>
+    pub y: Vec<f64>
+    pub vx: Vec<f64>
+    pub vy: Vec<f64>
+    pub a: Vec<f64>
+    pub w: Vec<f64>
+    pub h: Vec<f64>
+}
+
+pub fn Pose.with_capacity(n: u64) -> Pose {
+    Pose {
+        x: Vec.with_capacity(n), y: Vec.with_capacity(n), vx: Vec.with_capacity(n), vy: Vec.with_capacity(n),
+        a: Vec.with_capacity(n), w: Vec.with_capacity(n), h: Vec.with_capacity(n),
+    }
+}
+
+pub fn Pose.push(mut p: Pose, x: f64, y: f64, vx: f64, vy: f64, a: f64, w: f64, h: f64) {
+    p.x.push(x)
+    p.y.push(y)
+    p.vx.push(vx)
+    p.vy.push(vy)
+    p.a.push(a)
+    p.w.push(w)
+    p.h.push(h)
+}
+
+pub fn Motion.pose(m: Motion, c: Cards, now: f64) -> Pose {
+    let n = c.len()
+    let p = Pose.with_capacity(n)
+    let t = std.f64.max(0.0, (now - m.start) / 1000.0)
+    let e = (-OMEGA * t).exp()
+    let keep = (1.0 - OMEGA * t) * e
+    let pull = OMEGA * OMEGA * t * e
+    for i in 0..n {
+        let (w, h) = m.span(c, i)
+        let vx: f64 = 0.0
+        let vy: f64 = 0.0
+        if m.on {
+            vx = m.vx[i] * keep - (m.fx[i] - c.x[i]) * pull
+            vy = m.vy[i] * keep - (m.fy[i] - c.y[i]) * pull
+        }
+        p.push(m.x(c, i), m.y(c, i), vx, vy, m.alpha(c, i), w, h)
+    }
+    p
+}
+
+/// Starts moving from `pose` to the places now in the cards.
+pub fn Motion.begin(mut m: Motion, move pose: Pose, now: f64) {
+    let Pose { x, y, vx, vy, a, w, h } = move pose
+    m.fx = move x
+    m.fy = move y
+    m.vx = move vx
+    m.vy = move vy
+    m.fa = move a
+    m.fw = move w
+    m.fh = move h
+    m.start = now
+    m.on = true
+    m.tick(now)
+}

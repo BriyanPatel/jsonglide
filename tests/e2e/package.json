@@ -1,0 +1,8 @@
+{
+  "name": "jsonglide-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests. Nothing here is part of the page.",
+  "scripts": { "test": "sh run.sh" },
+  "devDependencies": { "@playwright/test": "1.63.0" }
+}

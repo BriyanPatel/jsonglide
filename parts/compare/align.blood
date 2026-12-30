@@ -1,0 +1,423 @@
+/// Finds partners for the items of two lists. Items that are the same come first: with as few
+/// left over as possible, or by items that appear once in each list when the lists differ too much
+/// for that. What is left between them is paired by likeness. The order is always kept.
+namespace compare
+
+/// Differences up to here are found exactly. Each costs time and space for all before it.
+const STEPS: u64 = 900
+const STEPS_BETWEEN: u64 = 160
+/// Pairs looked at in one table.
+const CELLS: u64 = 160_000
+/// Pairs looked at in a pair of lists, after which items are paired by their place.
+const FUEL: u64 = 2_500_000
+/// Likeness, in thousandths, that two items need when the lists around them have different lengths.
+const ALIKE: u32 = 250
+
+@derive(Copy)
+priv struct Gap { a0: u64, a1: u64, b0: u64, b1: u64 }
+
+pub struct Aligner {
+    /// Items of both lists and their numbers.
+    pub a: Vec<u32>
+    pub b: Vec<u32>
+    ha: Vec<u64>
+    hb: Vec<u64>
+    /// For each item of the second list its partner in the first, as a position, or `NONE`.
+    pub to: Vec<u32>
+    pub t: Table
+    v: Vec<u32>
+    trace: Vec<u32>
+    best: Vec<u32>
+    turn: Vec<u8>
+    fuel: u64
+}
+
+pub fn Aligner.new() -> Aligner {
+    Aligner { a: [], b: [], ha: [], hb: [], to: [], t: Table.new(), v: [], trace: [], best: [], turn: [], fuel: 0 }
+}
+
+/// Pairs the items in `a` and `b`, see `to`.
+pub fn Aligner.run(mut l: Aligner, old: Side, new: Side) {
+    l.ha.clear()
+    l.hb.clear()
+    for x in l.a { l.ha.push(old.h[x.to_u64()]) }
+    for x in l.b { l.hb.push(new.h[x.to_u64()]) }
+    l.to = Vec.filled<u32>(l.b.len(), NONE)
+    l.fuel = FUEL
+    let g = l.trim(Gap { a0: 0, a1: l.a.len(), b0: 0, b1: l.b.len() })
+    if !l.exact(g, STEPS) { l.landmarks(g) }
+    // What is left between the partners found so far.
+    let gaps: Vec<Gap> = []
+    let a0: u64 = 0
+    let b0: u64 = 0
+    for j in 0..l.b.len() + 1 {
+        let a1 = if j < l.b.len() { if l.to[j] == NONE { continue } else { l.to[j].to_u64() } } else { l.a.len() }
+        if a1 > a0 && j > b0 { gaps.push(Gap { a0, a1, b0, b1: j }) }
+        a0 = a1 + 1
+        b0 = j + 1
+    }
+    for gap in gaps { l.fill(gap, old, new) }
+}
+
+/// Pairs what is the same at both ends and answers the rest.
+priv fn Aligner.trim(mut l: Aligner, g: Gap) -> Gap {
+    let r = g
+    while r.a0 < r.a1 && r.b0 < r.b1 && l.ha[r.a0] == l.hb[r.b0] {
+        l.to[r.b0] = r.a0.to_u32()
+        r.a0 += 1
+        r.b0 += 1
+    }
+    while r.a0 < r.a1 && r.b0 < r.b1 && l.ha[r.a1 - 1] == l.hb[r.b1 - 1] {
+        r.a1 -= 1
+        r.b1 -= 1
+        l.to[r.b1] = r.a1.to_u32()
+    }
+    r
+}
+
+/// The shortest way from one list to the other (Eugene W. Myers, 1986). Answers false when it has
+/// more than `most` steps.
+priv fn Aligner.exact(mut l: Aligner, g: Gap, most: u64) -> bool {
+    let n = (g.a1 - g.a0).to_i64()
+    let m = (g.b1 - g.b0).to_i64()
+    if n == 0 || m == 0 { return true }
+    let mid = most.to_i64() + 1
+    if l.v.len() < most * 2 + 3 { l.v = Vec.filled<u32>(most * 2 + 3, 0) }
+    l.v[(mid + 1).to_u64()] = 0
+    l.trace.clear()
+    let steps: i64 = -1
+    for d in 0..most.to_i64() + 1 {
+        let k = -d
+        while k <= d {
+            let at = (mid + k).to_u64()
+            let x: i64 = if k == -d || (k != d && l.v[at - 1] < l.v[at + 1]) { l.v[at + 1].to_i64() } else { l.v[at - 1].to_i64() + 1 }
+            while x < n && x - k < m && l.ha[g.a0 + x.to_u64()] == l.hb[g.b0 + (x - k).to_u64()] { x += 1 }
+            l.v[at] = x.to_u32()
+            l.trace.push(x.to_u32())
+            if x >= n && x - k >= m {
+                steps = d
+                break
+            }
+            k += 2
+        }
+        if steps >= 0 { break }
+    }
+    if steps < 0 { return false }
+    let x = n
+    let y = m
+    let d = steps
+    while d >= 0 {
+        let k = x - y
+        let px: i64 = 0
+        let sx: i64 = 0
+        if d > 0 {
+            let row = ((d - 1) * d / 2).to_u64()
+            // Where step d - 1 stood on its line q.
+            let left = if k > -d { l.trace[row + ((k - 1 + d - 1) / 2).to_u64()].to_i64() } else { -1 }
+            let right = if k < d { l.trace[row + ((k + 1 + d - 1) / 2).to_u64()].to_i64() } else { -1 }
+            if k == -d || (k != d && left < right) {
+                px = right
+                sx = right
+                y -= x - sx
+                l.pair_back(g, sx, x, y)
+                y -= 1
+            } else {
+                px = left
+                sx = left + 1
+                y -= x - sx
+                l.pair_back(g, sx, x, y)
+            }
+        } else {
+            y -= x
+            l.pair_back(g, 0, x, y)
+        }
+        x = px
+        d -= 1
+    }
+    true
+}
+
+/// Pairs the run from `from` to `to` of the first list with as many from `y` on of the second.
+priv fn Aligner.pair_back(mut l: Aligner, g: Gap, from: i64, to: i64, y: i64) {
+    for q in from..to { l.to[g.b0 + (y + q - from).to_u64()] = (g.a0 + q.to_u64()).to_u32() }
+}
+
+/// Items that appear once in each list are landmarks. Between them the lists are shorter.
+priv fn Aligner.landmarks(mut l: Aligner, g: Gap) {
+    l.t.start(g.a1 - g.a0 + g.b1 - g.b0)
+    let pairs: Vec<(u32, u32)> = []
+    // `at` is the place in the first list, `more` the one in the second. A second copy makes it useless.
+    for i in g.a0..g.a1 {
+        let s = l.t.find(l.ha[i])
+        if l.t.has(s) { l.t.at[s] = NONE } else { l.t.put(s, l.ha[i], i.to_u32()) }
+    }
+    for j in g.b0..g.b1 {
+        let s = l.t.find(l.hb[j])
+        if !l.t.has(s) { l.t.put(s, l.hb[j], NONE) }
+        if l.t.more[s] == NONE { l.t.more[s] = j.to_u32() } else { l.t.at[s] = NONE }
+    }
+    for j in g.b0..g.b1 {
+        let s = l.t.find(l.hb[j])
+        if l.t.at[s] != NONE && l.t.more[s] == j.to_u32() { pairs.push((l.t.at[s], j.to_u32())) }
+    }
+    keep_order(mut pairs)
+    let from = Gap { a0: g.a0, a1: g.a0, b0: g.b0, b1: g.b0 }
+    for q in 0..pairs.len() + 1 {
+        let a1 = if q < pairs.len() { pairs[q].0.to_u64() } else { g.a1 }
+        let b1 = if q < pairs.len() { pairs[q].1.to_u64() } else { g.b1 }
+        if q < pairs.len() { l.to[b1] = a1.to_u32() }
+        let rest = l.trim(Gap { a0: from.a0, a1, b0: from.b0, b1 })
+        let _ = l.exact(rest, STEPS_BETWEEN)
+        from.a0 = a1 + 1
+        from.b0 = b1 + 1
+    }
+}
+
+/// Keeps the longest part of `pairs`, sorted by the second number, in which the first grows too.
+pub fn keep_order(mut pairs: Vec<(u32, u32)>) {
+    let keep = longest(pairs)
+    let n: u64 = 0
+    for i in 0..pairs.len() {
+        if keep[i] {
+            pairs[n] = pairs[i]
+            n += 1
+        }
+    }
+    pairs.truncate(n)
+}
+
+/// Which of `pairs` belong to the longest run in which the first number grows.
+pub fn longest(pairs: Vec<(u32, u32)>) -> Vec<bool> {
+    let ends: Vec<u32> = []
+    let before = Vec.with_capacity<u32>(pairs.len())
+    for i in 0..pairs.len() {
+        let x = pairs[i].0
+        let lo: u64 = 0
+        let hi = ends.len()
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if pairs[ends[mid].to_u64()].0 < x { lo = mid + 1 } else { hi = mid }
+        }
+        before.push(if lo == 0 { NONE } else { ends[lo - 1] })
+        if lo == ends.len() { ends.push(i.to_u32()) } else { ends[lo] = i.to_u32() }
+    }
+    let keep = Vec.filled<bool>(pairs.len(), false)
+    let k = if ends.is_empty() { NONE } else { ends[ends.len() - 1] }
+    while k != NONE {
+        keep[k.to_u64()] = true
+        k = before[k.to_u64()]
+    }
+    keep
+}
+
+/// Pairs what is left between two partners.
+priv fn Aligner.fill(mut l: Aligner, g: Gap, old: Side, new: Side) {
+    if (g.a1 - g.a0) * (g.b1 - g.b0) <= CELLS {
+        l.likeness(g, old, new)
+        return
+    }
+    let pairs = l.shared_members(g, old, new)
+    let a0 = g.a0
+    let b0 = g.b0
+    for q in 0..pairs.len() + 1 {
+        let a1 = if q < pairs.len() { pairs[q].0.to_u64() } else { g.a1 }
+        let b1 = if q < pairs.len() { pairs[q].1.to_u64() } else { g.b1 }
+        if q < pairs.len() { l.to[b1] = a1.to_u32() }
+        if a1 > a0 && b1 > b0 { l.slices(Gap { a0, a1, b0, b1 }, old, new) }
+        a0 = a1 + 1
+        b0 = b1 + 1
+    }
+}
+
+/// Items that share members nobody else has, such as a date or a long text.
+priv fn Aligner.shared_members(mut l: Aligner, g: Gap, old: Side, new: Side) -> Vec<(u32, u32)> {
+    let kids: Vec<u32> = []
+    l.t.start((g.a1 - g.a0) * 12)
+    for i in g.a0..g.a1 {
+        few(old, l.a[i].to_u64(), 12, mut kids)
+        for x in kids {
+            let code = in_object(old.k[x.to_u64()], old.h[x.to_u64()])
+            let s = l.t.find(code)
+            if l.t.has(s) { l.t.at[s] = NONE } else { l.t.put(s, code, i.to_u32()) }
+        }
+    }
+    for j in g.b0..g.b1 {
+        few(new, l.b[j].to_u64(), 12, mut kids)
+        for x in kids {
+            let s = l.t.find(in_object(new.k[x.to_u64()], new.h[x.to_u64()]))
+            if !l.t.has(s) { continue }
+            if l.t.more[s] == NONE { l.t.more[s] = j.to_u32() } else { l.t.at[s] = NONE }
+        }
+    }
+    let pairs: Vec<(u32, u32)> = []
+    for j in g.b0..g.b1 {
+        few(new, l.b[j].to_u64(), 12, mut kids)
+        let who: Vec<u32> = []
+        for x in kids {
+            let s = l.t.find(in_object(new.k[x.to_u64()], new.h[x.to_u64()]))
+            if l.t.has(s) && l.t.at[s] != NONE { who.push(l.t.at[s]) }
+        }
+        let most: u64 = 0
+        let best = NONE
+        for x in who {
+            let n: u64 = 0
+            for y in who { if x == y { n += 1 } }
+            if n > most {
+                most = n
+                best = x
+            }
+        }
+        // One shared member of many can be chance.
+        if best != NONE && most * 5 >= kids.len() { pairs.push((best, j.to_u32())) }
+    }
+    keep_order(mut pairs)
+    pairs
+}
+
+/// The first members of a value.
+priv fn few(s: Side, i: u64, most: u64, mut out: Vec<u32>) {
+    out.clear()
+    let k = i + 1
+    let end = s.end(i)
+    while k < end && out.len() < most {
+        out.push(k.to_u32())
+        k = s.end(k)
+    }
+}
+
+/// A gap too large for one table: slices along the straight line from corner to corner.
+priv fn Aligner.slices(mut l: Aligner, g: Gap, old: Side, new: Side) {
+    let n = g.a1 - g.a0
+    let m = g.b1 - g.b0
+    if n * m <= CELLS {
+        l.likeness(g, old, new)
+        return
+    }
+    let rows = std.num.max(1, std.num.min(CELLS / m, std.num.min(400, l.fuel / m)))
+    let i: u64 = 0
+    while i < n {
+        let to = std.num.min(n, i + rows)
+        l.likeness(Gap { a0: g.a0 + i, a1: g.a0 + to, b0: g.b0 + m * i / n, b1: g.b0 + m * to / n }, old, new)
+        i = to
+    }
+}
+
+/// Pairs items so that the pairs are as alike as possible all together.
+priv fn Aligner.likeness(mut l: Aligner, g: Gap, old: Side, new: Side) {
+    let n = g.a1 - g.a0
+    let m = g.b1 - g.b0
+    if n == 0 || m == 0 { return }
+    let least: u32 = if n == m { 1 } else { ALIKE }
+    let cells = n * m
+    if cells > l.fuel || cells > CELLS * 2 {
+        for q in 0..std.num.min(n, m) {
+            if alike(old, new, l.a[g.a0 + q].to_u64(), l.b[g.b0 + q].to_u64(), least, 0) > 0 { l.to[g.b0 + q] = (g.a0 + q).to_u32() }
+        }
+        return
+    }
+    l.fuel -= cells
+    l.best.clear()
+    for _j in 0..m + 1 { l.best.push(0) }
+    l.turn.clear()
+    for i in 0..n {
+        let corner: u32 = 0
+        for j in 0..m {
+            let up = l.best[j + 1]
+            let left = l.best[j]
+            let like = alike(old, new, l.a[g.a0 + i].to_u64(), l.b[g.b0 + j].to_u64(), least, 0)
+            let both = corner + like
+            corner = up
+            // Of equal ways the one with the earliest pairs.
+            if like > 0 && both > up && both > left {
+                l.best[j + 1] = both
+                l.turn.push(2)
+            } else if up >= left {
+                l.turn.push(1)
+            } else {
+                l.best[j + 1] = left
+                l.turn.push(0)
+            }
+        }
+    }
+    let i = n
+    let j = m
+    while i > 0 && j > 0 {
+        let turn = l.turn[(i - 1) * m + j - 1]
+        if turn == 2 {
+            i -= 1
+            j -= 1
+            l.to[g.b0 + j] = (g.a0 + i).to_u32()
+        } else if turn == 1 {
+            i -= 1
+        } else {
+            j -= 1
+        }
+    }
+}
+
+/// How alike two values are, from 0 for a pair that makes no sense to 1000 for the same.
+pub fn alike(old: Side, new: Side, a: u64, b: u64, least: u32, deep: u32) -> u32 {
+    if old.h[a] == new.h[b] { return 1000 }
+    let t = old.type_of(a)
+    let u = new.type_of(b)
+    if t < atlas.ARRAY && u < atlas.ARRAY {
+        return if t != u { 20 } else if t == atlas.STRING { alike_text(old.raw(a), new.raw(b)) } else { 100 }
+    }
+    if t != u { return 5 }
+    let sum: u32 = 0
+    let n: u32 = 0
+    let m: u32 = 0
+    let x = a + 1
+    let y = b + 1
+    let xe = old.end(a)
+    let ye = new.end(b)
+    if t == atlas.OBJECT {
+        while x < xe && n < 24 {
+            // Most often the keys come in the same order.
+            let z = y
+            let tries: u32 = 0
+            while z < ye && new.k[z] != old.k[x] && tries < 24 {
+                z = new.end(z)
+                tries += 1
+            }
+            if z < ye && new.k[z] == old.k[x] {
+                sum += part(old, new, x, z, deep)
+                y = new.end(z)
+            }
+            x = old.end(x)
+            n += 1
+        }
+        y = b + 1
+        while y < ye && m < 24 {
+            y = new.end(y)
+            m += 1
+        }
+    } else {
+        while x < xe && y < ye && n < 12 {
+            sum += part(old, new, x, y, deep)
+            x = old.end(x)
+            y = new.end(y)
+            n += 1
+        }
+        m = n + if x < xe || y < ye { 1 } else { 0 }
+    }
+    let share = sum / std.num.max(1, std.num.max(n, m))
+    if deep == 0 && share < least { 0 } else { share }
+}
+
+priv fn part(old: Side, new: Side, a: u64, b: u64, deep: u32) -> u32 {
+    if old.h[a] == new.h[b] { return 1000 }
+    if deep >= 2 && old.type_of(a) >= atlas.ARRAY { return 100 }
+    alike(old, new, a, b, 0, deep + 1)
+}
+
+/// Texts are alike by what they share at both ends.
+priv fn alike_text(a: [u8], b: [u8]) -> u32 {
+    let least = std.num.min(a.len(), b.len()) - 1
+    let most = std.num.max(a.len(), b.len())
+    let i: u64 = 1
+    while i < least && i < 200 && a[i] == b[i] { i += 1 }
+    let j: u64 = 1
+    while i + j < least && j < 200 && a[a.len() - 1 - j] == b[b.len() - 1 - j] { j += 1 }
+    100 + ((i + j - 2) * 800 / std.num.min(most, 400)).to_u32()
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Atlas",
+  "id": 12345678901234567890,
+  "price": 1.500,
+  "town": "Zürich 😀",
+  "after": true,
+  "list": [1, 2, 3]
+}

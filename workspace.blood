@@ -1,0 +1,5 @@
+/// The core, and packages that become a WebAssembly file of their own, unpacked on first use.
+Workspace {
+    members: ["core", "parts/*", "examples/parts/*"]
+    toolchain: "0.0.26"
+}

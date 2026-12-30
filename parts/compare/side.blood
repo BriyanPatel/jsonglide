@@ -1,0 +1,345 @@
+/// One of the two documents, and a number for everything in it: two values are the same when their
+/// numbers are. The numbers have 64 bits and depend on a seed that is new each time, so no file can
+/// be made on purpose to fool them.
+namespace compare
+
+pub const NONE: u32 = 4294967295
+/// Flag of an object in which a key appears more than once. The core leaves this bit free.
+pub const REPEATS: u8 = 128
+
+const PRIME: u64 = 0x100000001b3
+const ODD: u64 = 0x9e3779b97f4a7c15
+
+/// Mixes all bits of a number.
+@inline
+@overflow(wrap)
+pub fn mix(x: u64) -> u64 {
+    let a = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+    let b = (a ^ (a >> 27)) * 0x94d049bb133111eb
+    b ^ (b >> 31)
+}
+
+/// Numbers that were seen, with a count or a place for each. Emptying it costs nothing.
+pub struct Table {
+    pub key: Vec<u64>
+    pub at: Vec<u32>
+    pub more: Vec<u32>
+    when: Vec<u32>
+    now: u32
+    /// How many were put in with `add`.
+    size: u64
+}
+
+pub fn Table.new() -> Table { Table { key: [], at: [], more: [], when: [], now: 0, size: 0 } }
+
+/// Empties it and makes room for `n` numbers.
+pub fn Table.start(mut t: Table, n: u64) {
+    let size: u64 = 16
+    while size < n * 2 { size *= 2 }
+    if t.key.len() < size {
+        t.key = Vec.filled<u64>(size, 0)
+        t.at = Vec.filled<u32>(size, 0)
+        t.more = Vec.filled<u32>(size, 0)
+        t.when = Vec.filled<u32>(size, 0)
+        t.now = 0
+    }
+    t.now += 1
+    t.size = 0
+}
+
+/// The place of a number, or the free place where it belongs.
+@inline
+pub fn Table.find(t: Table, x: u64) -> u64 {
+    let mask = t.key.len() - 1
+    let i = mix(x) & mask
+    while t.when[i] == t.now && t.key[i] != x { i = (i + 1) & mask }
+    i
+}
+
+@inline
+pub fn Table.has(t: Table, i: u64) -> bool { t.when[i] == t.now }
+
+@inline
+pub fn Table.put(mut t: Table, i: u64, x: u64, at: u32) {
+    t.key[i] = x
+    t.at[i] = at
+    t.more[i] = NONE
+    t.when[i] = t.now
+}
+
+/// Puts one more number into a table that can grow.
+pub fn Table.add(mut t: Table, x: u64, at: u32) {
+    let i = t.find(x)
+    if t.has(i) {
+        t.at[i] = at
+        return
+    }
+    if t.size * 2 >= t.key.len() {
+        let was = std.mem.replace(mut t, Table.new())
+        t.start(was.key.len())
+        for k in 0..was.key.len() { if was.has(k) { t.set(was.key[k], was.at[k]) } }
+    }
+    t.set(x, at)
+}
+
+priv fn Table.set(mut t: Table, x: u64, at: u32) {
+    let i = t.find(x)
+    t.key[i] = x
+    t.at[i] = at
+    t.when[i] = t.now
+    t.size += 1
+}
+
+/// Sorts pairs by the first number, then by the second. Small, and never slow.
+pub fn sort(mut v: Vec<(u64, u32)>) {
+    let n = v.len()
+    let gap = n / 2
+    // A heap: first made, then taken apart from the top.
+    while gap > 0 {
+        gap -= 1
+        sink(mut v, gap, n)
+    }
+    let end = n
+    while end > 1 {
+        end -= 1
+        let top = v[0]
+        v[0] = v[end]
+        v[end] = top
+        sink(mut v, 0, end)
+    }
+}
+
+@inline
+priv fn before(a: (u64, u32), b: (u64, u32)) -> bool { a.0 < b.0 || (a.0 == b.0 && a.1 < b.1) }
+
+priv fn sink(mut v: Vec<(u64, u32)>, from: u64, end: u64) {
+    let i = from
+    let x = v[i]
+    loop {
+        let k = i * 2 + 1
+        if k >= end { break }
+        if k + 1 < end && before(v[k], v[k + 1]) { k += 1 }
+        if !before(x, v[k]) { break }
+        v[i] = v[k]
+        i = k
+    }
+    v[i] = x
+}
+
+pub struct Side {
+    pub d: Vec<u8>
+    pub v: atlas.Values
+    pub p: atlas.Parser
+    /// A number for the key of each value, 0 for list items. The second and later copies of a key
+    /// in one object have numbers of their own.
+    pub k: Vec<u64>
+    /// A number for each value with all that is in it, and one that also tells how numbers are
+    /// written. The second is empty when the first tells that already.
+    pub h: Vec<u64>
+    pub w: Vec<u64>
+    /// The partner on the other side, for the members of everything that was looked into.
+    pub mate: Vec<u32>
+    /// How far a step has come.
+    pub at: u64
+}
+
+pub fn Side.new() -> Side {
+    Side { d: [], v: atlas.Values.new(), p: atlas.Parser.new(), k: [], h: [], w: [], mate: [], at: 0 }
+}
+
+pub fn Side.load(mut s: Side, text: [u8]) {
+    s = Side.new()
+    s.d = text.to_vec()
+    s.p.begin(s.d)
+}
+
+@inline
+pub fn Side.type_of(s: Side, i: u64) -> u8 { s.v.kind[i] & atlas.KIND }
+
+@inline
+pub fn Side.end(s: Side, i: u64) -> u64 { s.v.skip[i].to_u64() }
+
+pub fn Side.raw(s: Side, i: u64) -> [u8] { s.d[s.v.val_a[i].to_u64()..s.v.val_b[i].to_u64()] }
+pub fn Side.raw_key(s: Side, i: u64) -> [u8] { s.d[s.v.key_a[i].to_u64()..s.v.key_b[i].to_u64()] }
+
+/// The members of a list or an object.
+pub fn Side.members(s: Side, i: u64, mut out: Vec<u32>) {
+    out.clear()
+    let k = i + 1
+    let end = s.end(i)
+    while k < end {
+        out.push(k.to_u32())
+        k = s.end(k)
+    }
+}
+
+/// A number for the letters of a string, whatever escapes it is written with.
+@overflow(wrap)
+priv fn letters(d: [u8], a: u64, b: u64, esc: bool, seed: u64) -> u64 {
+    let h = seed
+    if !esc {
+        for i in a..b { h = (h ^ d[i].to_u64()) * PRIME }
+        return mix(h)
+    }
+    let i = a
+    let one = std.bytes.Bytes.new()
+    while i < b {
+        let s = atlas.next_scalar(d, i)
+        if s.lone {
+            // Half a pair has no letter. 255 is in no text, then come its four digits.
+            h = (h ^ 255) * PRIME
+            for q in i + 2..i + 6 { h = (h ^ (d[q] | 32).to_u64()) * PRIME }
+        } else {
+            one.clear()
+            atlas.put_utf8(mut one, s.c)
+            for x in one.view_of() { h = (h ^ x.to_u64()) * PRIME }
+        }
+        i = s.next
+    }
+    mix(h)
+}
+
+/// A number for the amount that `d[a..b]` stands for: 1, 1.0 and 10e-1 get the same one. It works
+/// on the digits, so no amount is too large or too exact.
+@overflow(wrap)
+priv fn amount(d: [u8], a: u64, b: u64, seed: u64) -> u64 {
+    let i = a
+    let minus = d[i] == '-'
+    if minus { i += 1 }
+    let e = i
+    while e < b && d[e] != 'e' && d[e] != 'E' { e += 1 }
+    let point = i
+    while point < e && d[point] != '.' { point += 1 }
+    let first = i
+    while first < e && (d[first] == '0' || d[first] == '.') { first += 1 }
+    if first == e { return mix(seed) }
+    let last = e - 1
+    while d[last] == '0' || d[last] == '.' { last -= 1 }
+    let h = if minus { ~seed } else { seed }
+    for q in first..last + 1 { if q != point { h = (h ^ d[q].to_u64()) * PRIME } }
+    // The power of ten of the last digit that is not 0.
+    let power = if last < point { (point - 1 - last).to_i64() } else { 0 - (last - point).to_i64() }
+    if e == b { return mix(mix(h) ^ power.to_u64()) }
+    let q = e + 1
+    let down = d[q] == '-'
+    if down || d[q] == '+' { q += 1 }
+    while q < b && d[q] == '0' { q += 1 }
+    if b - q > 17 {
+        // Such a power fits no number, so it counts as it is written.
+        h = mix(h) ^ if down { ODD } else { PRIME }
+        for r in q..b { h = (h ^ d[r].to_u64()) * PRIME }
+        return mix(mix(h) ^ power.to_u64())
+    }
+    let more: i64 = 0
+    for r in q..b { more = more * 10 + (d[r] - '0').to_i64() }
+    mix(mix(h) ^ (if down { power - more } else { power + more }).to_u64())
+}
+
+/// The number of a simple value. With `exact`, 1 and 1.0 are different.
+@overflow(wrap)
+pub fn Side.simple(s: Side, i: u64, exact: bool, seed: u64) -> u64 {
+    let t = s.type_of(i)
+    let a = s.v.val_a[i].to_u64()
+    let b = s.v.val_b[i].to_u64()
+    if t == atlas.STRING { return letters(s.d, a + 1, b - 1, (s.v.kind[i] & atlas.VAL_ESC) != 0, seed ^ 0x5151) }
+    if t != atlas.NUMBER { return mix(seed + t.to_u64() * ODD + 1) }
+    if exact { letters(s.d, a, b, false, seed ^ 0x3131) } else { amount(s.d, a, b, seed ^ 0x3131) }
+}
+
+/// The number of a key, as if it was the first of its name.
+pub fn key_number(name: [u8], esc: bool, seed: u64) -> u64 { letters(name, 0, name.len(), esc, seed ^ 0x7171) }
+pub fn Side.name(s: Side, i: u64, seed: u64) -> u64 {
+    letters(s.d, s.v.key_a[i].to_u64() + 1, s.v.key_b[i].to_u64() - 1, (s.v.kind[i] & atlas.KEY_ESC) != 0, seed ^ 0x7171)
+}
+
+/// First step: keys. Answers true at the end.
+pub fn Side.number_keys(mut s: Side, budget: u64, seed: u64) -> bool {
+    let to = std.num.min(s.v.len(), s.at + budget)
+    if s.at == 0 { s.k = Vec.with_capacity<u64>(s.v.len()) }
+    for i in s.at..to { s.k.push(if s.v.has_key(i) { s.name(i, seed) } else { 0 }) }
+    s.at = to
+    to == s.v.len()
+}
+
+/// Second step: keys that appear more than once in their object.
+pub fn Side.number_repeats(mut s: Side, mut t: Table, budget: u64) -> bool {
+    let to = std.num.min(s.v.len(), s.at + budget)
+    let kids: Vec<u32> = []
+    for i in s.at..to {
+        s.v.kind[i] &= ~REPEATS
+        if s.type_of(i) != atlas.OBJECT { continue }
+        s.members(i, mut kids)
+        if kids.len() < 2 { continue }
+        if kids.len() <= 8 && !twice(s.k, kids) { continue }
+        t.start(kids.len())
+        for x in kids {
+            let key = s.k[x.to_u64()]
+            let at = t.find(key)
+            if t.has(at) {
+                t.at[at] += 1
+                s.k[x.to_u64()] = copy_of(key, t.at[at])
+                s.v.kind[i] |= REPEATS
+            } else {
+                t.put(at, key, 0)
+            }
+        }
+    }
+    s.at = to
+    to == s.v.len()
+}
+
+priv fn twice(k: Vec<u64>, kids: Vec<u32>) -> bool {
+    for i in 1..kids.len() {
+        for j in 0..i { if k[kids[i].to_u64()] == k[kids[j].to_u64()] { return true } }
+    }
+    false
+}
+
+@overflow(wrap)
+priv fn copy_of(key: u64, nth: u32) -> u64 { mix(key + nth.to_u64() * ODD) }
+
+@inline
+@overflow(wrap)
+pub fn in_object(key: u64, x: u64) -> u64 { mix(key ^ (x * ODD)) }
+
+@inline
+@overflow(wrap)
+pub fn in_list(sum: u64, x: u64) -> u64 { (sum ^ x) * PRIME + ODD }
+
+@inline
+@overflow(wrap)
+pub fn whole(object: bool, sum: u64, seed: u64) -> u64 { mix(sum + seed * if object { 3 } else { 5 }) }
+
+/// Third step: values, from the last to the first, so that everything in a value comes before it.
+/// The order of the members of an object makes no difference, the order of a list does.
+@overflow(wrap)
+pub fn Side.number_values(mut s: Side, exact: bool, budget: u64, seed: u64) -> bool {
+    let n = s.v.len()
+    if s.at == 0 {
+        s.h = Vec.filled<u64>(n, 0)
+        s.w = if exact { [] } else { Vec.filled<u64>(n, 0) }
+    }
+    let to = std.num.min(n, s.at + budget)
+    for back in s.at..to {
+        let i = n - 1 - back
+        let t = s.type_of(i)
+        let deep = t >= atlas.ARRAY
+        let x = if deep { whole(t == atlas.OBJECT, s.h[i], seed) } else { s.simple(i, exact, seed) }
+        s.h[i] = x
+        let up = s.v.up[i]
+        let keyed = s.v.has_key(i)
+        if up != NONE {
+            let p = up.to_u64()
+            s.h[p] = if keyed { s.h[p] + in_object(s.k[i], x) } else { in_list(s.h[p], x) }
+        }
+        if exact { continue }
+        let y = if deep { whole(t == atlas.OBJECT, s.w[i], seed) } else if t == atlas.NUMBER { s.simple(i, true, seed) } else { x }
+        s.w[i] = y
+        if up != NONE {
+            let p = up.to_u64()
+            s.w[p] = if keyed { s.w[p] + in_object(s.k[i], y) } else { in_list(s.w[p], y) }
+        }
+    }
+    s.at = to
+    to == n
+}

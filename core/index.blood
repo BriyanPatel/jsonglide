@@ -1,0 +1,136 @@
+/// The spatial index: a tree of bounding boxes over runs of 16 cards. Reading order already keeps
+/// neighbours together, so it needs no sorting and is rebuilt in one pass.
+namespace atlas
+
+pub const FAN: u64 = 16
+
+@derive(Copy)
+pub struct Rect {
+    pub x0: f64
+    pub y0: f64
+    pub x1: f64
+    pub y1: f64
+}
+
+@inline
+pub fn Rect.meets(a: Rect, b: Rect) -> bool { a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1 }
+
+pub const NOWHERE: Rect = Rect { x0: std.f64.INFINITY, y0: std.f64.INFINITY, x1: std.f64.NEG_INFINITY, y1: std.f64.NEG_INFINITY }
+
+@inline
+pub fn Rect.join(a: Rect, b: Rect) -> Rect {
+    Rect { x0: std.f64.min(a.x0, b.x0), y0: std.f64.min(a.y0, b.y0), x1: std.f64.max(a.x1, b.x1), y1: std.f64.max(a.y1, b.y1) }
+}
+
+pub struct Index {
+    /// All levels one after another, the finest first.
+    pub boxes: Vec<Rect>
+    /// Visible cards under each box.
+    pub weight: Vec<u32>
+    pub starts: Vec<u64>
+}
+
+pub fn Index.new() -> Index { Index { boxes: [], weight: [], starts: [] } }
+
+/// The box a card needs drawn for: itself and the line that leads to it.
+pub fn reach(c: Cards, i: u64) -> Rect {
+    let r = Rect { x0: c.x[i], y0: c.y[i], x1: c.x[i] + c.w[i], y1: c.y[i] + c.h[i] }
+    if c.up[i] == NONE { return r }
+    let p = c.up[i].to_u64()
+    let line_y = c.y[p] + PORT_Y
+    if c.has(i, HEAD_OF_COLUMN) {
+        let from = if c.left[i] == NONE { c.x[p] + c.w[p] } else { c.x[c.left[i].to_u64()] - RAIL - 12.0 }
+        return r.join(Rect { x0: from, y0: line_y, x1: r.x0, y1: line_y })
+    }
+    let s = c.prev[i].to_u64()
+    r.join(Rect { x0: r.x0 - RAIL - 12.0, y0: c.y[s] + PORT_Y - 12.0, x1: r.x0, y1: r.y0 })
+}
+
+pub fn Index.build(mut ix: Index, c: Cards) {
+    ix.boxes.clear()
+    ix.weight.clear()
+    ix.starts.clear()
+    let n = c.len()
+    ix.starts.push(0)
+    let i: u64 = 0
+    while i < n {
+        let b = NOWHERE
+        let w: u32 = 0
+        let end = std.num.min(i + FAN, n)
+        for k in i..end {
+            if !c.has(k, HIDDEN) {
+                b = b.join(reach(c, k))
+                w += 1
+            }
+        }
+        ix.boxes.push(b)
+        ix.weight.push(w)
+        i = end
+    }
+    let lo: u64 = 0
+    while ix.boxes.len() - lo > 1 {
+        let hi = ix.boxes.len()
+        ix.starts.push(hi)
+        let k = lo
+        while k < hi {
+            let b = NOWHERE
+            let w: u32 = 0
+            let end = std.num.min(k + FAN, hi)
+            for j in k..end {
+                b = b.join(ix.boxes[j])
+                w += ix.weight[j]
+            }
+            ix.boxes.push(b)
+            ix.weight.push(w)
+            k = end
+        }
+        lo = hi
+    }
+}
+
+/// Finds the visible cards that reach into `view`, in reading order. Runs of cards whose box is
+/// smaller than `grain` go to `dust` as one box, so the answer never outgrows the screen.
+pub fn Index.query(ix: Index, c: Cards, view: Rect, grain: f64, mut cards: Vec<u32>, mut dust: Vec<u32>) {
+    if ix.boxes.is_empty() { return }
+    let stack: Vec<(u64, u64)> = []
+    stack.push((ix.starts.len() - 1, 0))
+    while stack.try_pop() is .Some(top) {
+        let (level, at) = top
+        let me = ix.starts[level] + at
+        let b = ix.boxes[me]
+        if ix.weight[me] == 0 || !b.meets(view) { continue }
+        if b.x1 - b.x0 < grain && b.y1 - b.y0 < grain {
+            dust.push(me.to_u32())
+            continue
+        }
+        if level == 0 {
+            let from = at * FAN
+            for k in from..std.num.min(from + FAN, c.len()) {
+                if !c.has(k, HIDDEN) && reach(c, k).meets(view) { cards.push(k.to_u32()) }
+            }
+        } else {
+            let from = at * FAN
+            let to = std.num.min(from + FAN, ix.starts[level] - ix.starts[level - 1])
+            let k = to
+            while k > from {
+                k -= 1
+                stack.push((level - 1, k))
+            }
+        }
+    }
+}
+
+/// The visible card at a point of the map.
+pub fn Index.at_point(ix: Index, c: Cards, x: f64, y: f64, slack: f64) -> u32 {
+    let found: Vec<u32> = []
+    let dust: Vec<u32> = []
+    let p = Rect { x0: x - slack, y0: y - slack, x1: x + slack, y1: y + slack }
+    ix.query(c, p, 0.0, mut found, mut dust)
+    let best = NONE
+    for f in found {
+        let i = f.to_u64()
+        let r = Rect { x0: c.x[i], y0: c.y[i], x1: c.x[i] + c.w[i], y1: c.y[i] + c.h[i] }
+        if r.meets(p) { best = f }
+    }
+    best
+}

@@ -1,0 +1,21 @@
+/* What VS Code already shows is not shown again: the name, the unsaved mark, its themes, its text. */
+#theme, #open, [data-act="open"], [data-act="theme"], hr:has(+ [data-act="theme"]), #refused-open, #name, #edited, #more-edited, #empty, #source, #write, #refused-as { display: none !important; }
+#more::after { display: none !important; }
+body { padding: 0; font-size: 13.5px; }
+/* VS Code gives code a ground of its own, which is dark in a light theme with high contrast. */
+code { font-family: var(--mono); color: inherit; background: none; padding: 0; border-radius: 0; }
+#host-note { display: none; }
+body[data-state="empty"] #host-note { display: block; position: absolute; inset: 0; margin: auto; height: max-content; text-align: center; color: var(--ink-2); }
+#host-note h1 { color: var(--ink); }
+body.vscode-reduce-motion *, body.vscode-reduce-motion *::before, body.vscode-reduce-motion *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+
+:root[data-contrast] {
+  --ground: var(--vscode-editor-background); --panel: var(--vscode-editor-background); --raised: var(--vscode-editor-background);
+  --line: var(--vscode-contrastBorder); --line-soft: var(--vscode-contrastBorder);
+  --ink: var(--vscode-editor-foreground); --ink-2: var(--vscode-editor-foreground); --ink-3: var(--vscode-editor-foreground);
+  --accent: var(--vscode-focusBorder); --accent-ink: var(--vscode-editor-background); --shadow: none;
+}
+:root[data-contrast="dark"] { --text: #a5f0d0; --number: #b5d7ff; --bool: #ffd891; --none: #ffffff; --bad: #ffb8a6; --bad-soft: #000000; }
+:root[data-contrast="light"] { --text: #0d4a36; --number: #0f3f73; --bool: #5e3600; --none: #000000; --bad: #7a1f0c; --bad-soft: #ffffff; }
+:root[data-contrast] button:not(:disabled):is(.text, .big) { outline: 1px solid var(--line); outline-offset: -1px; }
+:root[data-contrast] :focus-visible { outline: 2px solid var(--accent) !important; }

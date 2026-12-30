@@ -1,0 +1,37 @@
+.exact { --from: var(--top); --to: var(--mid); }
+.exact .lead { max-width: 620px; }
+.try { --signs: 20; --from: 0; --side: clamp(20px, 3vw, 52px); --big: clamp(15px, calc((100cqw - 2.2 * var(--side)) / var(--signs) / .605), 112px); container-type: inline-size; margin-top: clamp(40px, 4.4vw, 72px); max-width: min(1440px, 100% - 124px); }
+/* What was typed is a thing. What comes back is only print on the ground. */
+.try-slab { --t: 26px; --r: 20px; --far: 1.5; --rx: 15deg; --lean: 0; }
+.try-slab .lit-face { padding: clamp(16px, 1.7vw, 26px) var(--side) clamp(12px, 1.4vw, 22px); }
+.try-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; }
+.try :is(label, .try-label) { display: block; font-size: 15px; color: var(--ink-2); }
+.try :is(input, output, .fallen) { font: 400 var(--big)/1.3 var(--mono); font-variant-ligatures: none; }
+.try :is(input, output) { display: block; width: 100%; } .try input:focus { outline: none; } .try-slab:has(input:focus) .lit-slab { outline: 2px solid var(--accent); outline-offset: 4px; }
+.try .try-label { margin-top: calc(48px + 1.6vw); } .try :is(.try-label, output, .try-end) { padding-inline: var(--side); }
+.try output { min-height: 1.3em; line-height: 1.24; color: color-mix(in srgb, var(--ink-3) 88%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; }
+.try mark { color: var(--accent); background: linear-gradient(currentColor, currentColor) 0 100% / 100% 2.25px no-repeat; } .try[data-is="restyled"] mark { color: var(--ink); }
+.try-end { position: relative; min-height: 34px; margin-top: 22px; } .try-end:has(.lit-slab) { min-height: calc(var(--big) * 1.5); }
+.try-end p { font-size: 19px; font-weight: 520; letter-spacing: -.014em; }
+.try-more { display: flex; flex-wrap: wrap; gap: 8px; }
+.fallen { position: absolute; top: .16em; left: calc(var(--side) + var(--from) * 1ch); display: flex; gap: .1em; }
+.fallen .lit-slab { --t: 13px; --r: 10px; --lean: -.25; --far: .7; display: grid; place-items: center; width: .84em; height: 1.02em; font-size: .72em; line-height: 1; background: var(--sheen), var(--face); }
+.fallen .lit-slab:nth-child(3n + 1) { rotate: -11deg; translate: -.12em .16em; } .fallen .lit-slab:nth-child(3n + 2) { rotate: 7deg; translate: 0 .42em; } .fallen .lit-slab:nth-child(3n) { rotate: -5deg; translate: .14em .1em; }
+@media (prefers-reduced-motion: no-preference) {
+  .js .fallen:not(.fell) .lit-slab { opacity: 0; } .fell .lit-slab { animation: fall 620ms cubic-bezier(.3, 0, .2, 1) both; } .fell .lit-slab:nth-child(2) { animation-delay: 70ms; } .fell .lit-slab:nth-child(3) { animation-delay: 130ms; }
+  @keyframes fall { from { opacity: 0; translate: 0 -.75em; rotate: 0deg; } 25% { opacity: 1; } }
+}
+@media (max-width: 900px) {
+  .try { max-width: none; } .try-slab { --t: 18px; --r: 15px; --rx: 8deg; --far: 1.1; } .try-slab .lit-face { display: flex; flex-direction: column; padding-block: 16px 18px; } .try-top { display: contents; } .try-more { order: 1; margin-top: 12px; }
+  .try-end:has(.lit-slab) p { padding-top: calc(var(--big) * 2.5); } .fallen .lit-slab { --t: 8px; --r: 7px; font-size: .95em; }
+}
+.exact-more { max-width: 1160px; margin-top: clamp(56px, 6vw, 96px); }
+.values { width: 100%; min-width: 760px; margin: 12px 0 24px; border-collapse: collapse; table-layout: fixed; text-align: left; } .values th { padding: 0 20px 12px 0; font-size: 15px; font-weight: 500; color: var(--ink-2); }
+.values td { padding: 14px 20px 14px 0; border-top: 1px solid var(--thin); font-size: 16px; } .values td:nth-child(2) { color: var(--ink-3); } .values .group th { padding-top: 18px; font-size: 18px; font-weight: 550; color: var(--ink); }
+.values mark { padding: 2px 5px; margin: 0 -2px; border-radius: 4px; color: var(--bad); background: var(--bad-soft); }
+html:not(.js) .try { display: none; }
+@media (max-width: 860px) {
+  .values { display: block; min-width: 0; } .values :is(tbody, tr, td, th) { display: block; padding: 0; border: 0; } .values thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .values tr:not(.group) { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--thin); } .values td { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; font-size: 15px; } .values td::before { content: attr(data-from); font-size: 14px; color: var(--ink-3); }
+  .values code { overflow-wrap: anywhere; } .values .group th { padding: 18px 0 12px; }
+}

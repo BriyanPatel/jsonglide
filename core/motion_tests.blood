@@ -1,0 +1,108 @@
+namespace atlas
+
+priv fn near(a: f64, b: f64, by: f64) -> bool { (a - b).abs() <= by }
+
+priv fn sample() -> Cards {
+    let s = r#"{"a":{"b":{"x":1},"c":{"y":2}},"d":{"z":3}}"#
+    let d: [u8] = s
+    let p = Parser.new()
+    let v = Values.new()
+    p.begin(d)
+    while !p.step(d, mut v, 1000) {}
+    let c = Cards.build(d, v)
+    c.arrange()
+    c
+}
+
+test "an interrupted move keeps its place and its speed" {
+    let c = sample()
+    let m = Motion.new()
+    let still = m.pose(c, 0.0)
+    c.put_flag(1, FOLDED, true)
+    c.arrange()
+    m.begin(move still, 0.0)
+    m.tick(90.0)
+    let x = m.x(c, 4)
+    let y = m.y(c, 4)
+    let mid = m.pose(c, 90.0)
+    let vy = mid.vy[4]
+    assert vy != 0.0
+    // Change our mind half way.
+    c.put_flag(1, FOLDED, false)
+    c.arrange()
+    m.begin(move mid, 90.0)
+    assert near(m.x(c, 4), x, 1e-9) && near(m.y(c, 4), y, 1e-9)
+    m.tick(91.0)
+    assert near((m.y(c, 4) - y) / 0.001, vy, vy.abs() * 0.2 + 1.0)
+    m.tick(2000.0)
+    assert !m.on && m.y(c, 4) == c.y[4]
+}
+
+test "the index finds exactly what a full scan finds" {
+    let s = "["
+    for i in 0..400u64 {
+        if i > 0 { s.push(",") }
+        s.push("{\"id\":$i,\"at\":{\"x\":1,\"deep\":[{\"q\":2}]}}")
+    }
+    s.push("]")
+    let d: [u8] = s
+    let p = Parser.new()
+    let v = Values.new()
+    p.begin(d)
+    while !p.step(d, mut v, 1000) {}
+    let c = Cards.build(d, v)
+    c.put_flag(5, FOLDED, true)
+    c.arrange()
+    let ix = Index.new()
+    ix.build(c)
+    for turn in 0..40u64 {
+        let x = (turn * 7919 % 9000).to_f64()
+        let y = (turn * 104729 % 9000).to_f64()
+        let view = Rect { x0: x, y0: y, x1: x + 900.0, y1: y + 600.0 }
+        let found: Vec<u32> = []
+        let dust: Vec<u32> = []
+        ix.query(c, view, 0.0, mut found, mut dust)
+        let want: Vec<u32> = []
+        for i in 0..c.len() {
+            if !c.has(i, HIDDEN) && reach(c, i).meets(view) { want.push(i.to_u32()) }
+        }
+        assert dust.is_empty() && found == want
+    }
+    for i in 0..c.len() {
+        if c.has(i, HIDDEN) { continue }
+        assert ix.at_point(c, c.x[i] + 5.0, c.y[i] + 5.0, 0.0) == i.to_u32()
+    }
+}
+
+test "a flight starts and ends where it should, and can be redirected" {
+    let c = Camera.new()
+    c.land = Rect { x0: 0.0, y0: 0.0, x1: 50000.0, y1: 30000.0 }
+    c.x = 100.0
+    c.y = 100.0
+    c.fly(40000.0, 20000.0, 1.0, 0.0)
+    let _ = c.tick(0.0)
+    assert near(c.x, 100.0, 0.01) && near(c.z, 1.0, 0.0001)
+    let _ = c.tick(300.0)
+    assert c.z < 0.5
+    let (x, y, z) = (c.x, c.y, c.z)
+    c.fly(200.0, 25000.0, 2.0, 300.0)
+    let _ = c.tick(300.0)
+    assert near(c.x, x, 0.01) && near(c.y, y, 0.01) && near(c.z, z, 0.0001)
+    let t = 300.0
+    while c.tick(t) { t += 16.0 }
+    assert c.x == 200.0 && c.y == 25000.0 && c.z == 2.0
+}
+
+test "zooming keeps the point under the pointer" {
+    let c = Camera.new()
+    c.land = Rect { x0: 0.0, y0: 0.0, x1: 5000.0, y1: 3000.0 }
+    let (mx, my) = c.to_map(120.0, 500.0)
+    c.zoom_by(1.7, 120.0, 500.0, true, 0.0)
+    let t = 0.0
+    while c.tick(t) {
+        t += 16.0
+        let (ax, ay) = c.to_map(120.0, 500.0)
+        assert near(ax, mx, 1e-6) && near(ay, my, 1e-6)
+    }
+    assert near(c.z, 1.7, 1e-9)
+}

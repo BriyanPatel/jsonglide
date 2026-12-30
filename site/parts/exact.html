@@ -1,0 +1,45 @@
+<section class="part exact" id="exact" data-part="exact">
+  <div class="wide">
+    <div class="lead">
+      <h2>Exact numbers, kept as written</h2>
+      <p>A program that reads JSON and writes it out again can change values without a warning. JSONGlide keeps the original text. Saving changes only the values that were edited.</p>
+    </div>
+    <div class="try" id="try">
+      <x-lit class="try-slab" data-road-in="top 90% / none" data-road-out="right 62% / none">
+        <div class="try-top">
+          <label for="try-in">Type any JSON</label>
+          <div class="try-more" role="group" aria-label="Examples">
+            <button class="chip" type="button" data-json="{{big_in}}">Long number</button>
+            <button class="chip" type="button" data-json='{"key": "a", "key": "b"}'>Repeated key</button>
+            <button class="chip" type="button" data-json="{{tiny_in}}">Tiny number</button>
+            <button class="chip" type="button" data-json="{{zero_in}}">Trailing zeros</button>
+          </div>
+        </div>
+        <input id="try-in" type="text" value="{{big_in}}" spellcheck="false" autocapitalize="off" autocomplete="off">
+      </x-lit>
+      <p class="try-label" id="try-label">Your browser, after JSON.parse and JSON.stringify</p>
+      <output id="try-out" for="try-in" aria-labelledby="try-label"></output>
+      <div class="try-end">
+        <p id="try-said" role="status"></p>
+        <div class="fallen" id="fallen" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div class="rows exact-more"><details><summary>Five values, before and after</summary>
+      <table role="table" class="values" id="values">
+        <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">In your file</th><th role="columnheader" scope="col">After JSON.parse and JSON.stringify</th><th role="columnheader" scope="col">Saved by JSONGlide</th></tr></thead>
+        <tbody role="rowgroup">
+          <tr role="row" class="group"><th role="rowheader" colspan="3" scope="rowgroup">Data is lost</th></tr>
+          <tr role="row"><td role="cell" data-from="In the file"><code>"id": {{big_in}}</code></td><td role="cell" data-from="JSON.parse"><code>"id": <mark>{{big_out}}</mark></code></td><td role="cell" data-from="JSONGlide"><code>"id": {{big_in}}</code></td></tr>
+          <tr role="row"><td role="cell" data-from="In the file"><code>"key": "a", "key": "b"</code></td><td role="cell" data-from="JSON.parse"><code>"key": <mark>"b"</mark></code></td><td role="cell" data-from="JSONGlide"><code>"key": "a", "key": "b"</code></td></tr>
+          <tr role="row"><td role="cell" data-from="In the file"><code>"tiny": {{tiny_in}}</code></td><td role="cell" data-from="JSON.parse"><code>"tiny": <mark>{{tiny_out}}</mark></code></td><td role="cell" data-from="JSONGlide"><code>"tiny": {{tiny_in}}</code></td></tr>
+        </tbody>
+        <tbody role="rowgroup">
+          <tr role="row" class="group"><th role="rowheader" colspan="3" scope="rowgroup">Same value, written differently</th></tr>
+          <tr role="row"><td role="cell" data-from="In the file"><code>"price": {{zero_in}}</code></td><td role="cell" data-from="JSON.parse"><code>"price": {{zero_out}}</code></td><td role="cell" data-from="JSONGlide"><code>"price": {{zero_in}}</code></td></tr>
+          <tr role="row"><td role="cell" data-from="In the file"><code>"place": {{esc_in}}</code></td><td role="cell" data-from="JSON.parse"><code>"place": {{esc_out}}</code></td><td role="cell" data-from="JSONGlide"><code>"place": {{esc_in}}</code></td></tr>
+        </tbody>
+      </table>
+      <p class="fine">The second group is harmless, but it fills a diff with lines nobody changed. One exception for JSONGlide: a UTF-16 file is saved as UTF-8. {{fuzz}}</p>
+    </details></div>
+  </div>
+</section>

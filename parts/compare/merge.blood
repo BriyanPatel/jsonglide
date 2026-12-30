@@ -1,0 +1,403 @@
+/// Walks through both documents at once, finds what differs, and writes one document that has
+/// everything of both: the new one, with what was removed left in its place. Nothing recurses.
+namespace compare
+
+pub const ADDED: u8 = 1
+pub const REMOVED: u8 = 2
+pub const CHANGED: u8 = 4
+
+/// Top bit of a number: it belongs to the old document.
+pub const OLD: u32 = 2147483648
+
+/// Keys that tell list items apart, the best first.
+const IDS: [str; 5] = ["id", "_id", "uuid", "key", "name"]
+
+@derive(Copy)
+pub struct Pair {
+    /// Values of the old and the new document, one of them may be `NONE`.
+    pub a: u32
+    pub b: u32
+    /// Its place in its own list, with `OLD` when only the old one has it.
+    pub no: u32
+}
+
+@derive(Copy)
+priv struct Frame { at: u64, from: u64, to: u64, object: bool, numbered: bool }
+
+pub struct Merge {
+    pub out: std.bytes.Bytes
+    /// Where each value of the merged document comes from: a value of the new document, or one of
+    /// the old with `OLD`.
+    pub from: Vec<u32>
+    /// The same value in the old document when it is there too, or `NONE`.
+    pub was: Vec<u32>
+    /// The differences in reading order: what happened, and the value in the merged document, in
+    /// the old and in the new one.
+    pub kind: Vec<u8>
+    pub at: Vec<u32>
+    pub a: Vec<u32>
+    pub b: Vec<u32>
+    /// Two numbers for each list item whose place in the merged list is not its place: value, place.
+    pub places: Vec<u32>
+    /// Values that are the same but written differently, such as 1 and 1.0.
+    pub rewritten: u64
+    pub first_rewritten: u32
+    /// Items of matched lists that are at another place.
+    pub moved: u64
+    /// Lists matched by each of `IDS`, by the key that was asked for, and lists where that failed.
+    pub by: Vec<u32>
+    pub without: u64
+    line: Vec<Pair>
+    stack: Vec<Frame>
+    l: Aligner
+    begun: bool
+}
+
+pub fn Merge.new() -> Merge {
+    Merge {
+        out: std.bytes.Bytes.new(), from: [], was: [], kind: [], at: [], a: [], b: [], places: [], rewritten: 0, first_rewritten: NONE, moved: 0,
+        by: [0, 0, 0, 0, 0, 0], without: 0, line: [], stack: [], l: Aligner.new(), begun: false,
+    }
+}
+
+/// What was asked for. `by`: 0 the keys in `IDS`, 1 the key in `key`, 2 only the place.
+pub struct Wish { pub exact: bool, pub by: u32, pub key: Vec<u8>, pub seed: u64 }
+
+/// Goes on for about `budget` bytes. Answers true at the end.
+pub fn Merge.step(mut m: Merge, mut old: Side, mut new: Side, w: Wish, budget: u64) -> bool {
+    if !m.begun {
+        m.begun = true
+        old.mate = Vec.filled<u32>(old.v.len(), NONE)
+        new.mate = Vec.filled<u32>(new.v.len(), NONE)
+        old.mate[0] = 0
+        new.mate[0] = 0
+        m.visit(mut old, mut new, w, Pair { a: 0, b: 0, no: 0 })
+    }
+    let stop = m.out.len() + budget
+    let steps: u64 = 0
+    while !m.stack.is_empty() {
+        if m.out.len() > stop || steps > budget { return false }
+        steps += 16
+        let top = m.stack.len() - 1
+        let f = m.stack[top]
+        if f.at == f.to {
+            m.out.push_byte(if f.object { '}' } else { ']' })
+            m.line.truncate(f.from)
+            m.stack.truncate(top)
+            continue
+        }
+        let p = m.line[f.at]
+        if f.at > f.from { m.out.push_byte(',') }
+        m.stack[top].at += 1
+        if f.object {
+            if p.b != NONE { m.out.push_bytes(new.raw_key(p.b.to_u64())) } else { m.out.push_bytes(old.raw_key(p.a.to_u64())) }
+            m.out.push_byte(':')
+        }
+        if f.numbered {
+            m.places.push(m.from.len().to_u32())
+            m.places.push(p.no)
+        }
+        m.visit(mut old, mut new, w, p)
+    }
+    true
+}
+
+priv fn Merge.visit(mut m: Merge, mut old: Side, mut new: Side, w: Wish, p: Pair) {
+    if p.b == NONE {
+        m.note(REMOVED, p)
+        m.put(old, p.a.to_u64(), OLD)
+        return
+    }
+    let b = p.b.to_u64()
+    if p.a == NONE {
+        m.note(ADDED, p)
+        m.put(new, b, 0)
+        return
+    }
+    let a = p.a.to_u64()
+    let t = new.type_of(b)
+    let same = old.h[a] == new.h[b]
+    if same && (w.exact || old.w[a] == new.w[b]) {
+        m.put_same(old, new, a, b)
+        return
+    }
+    if same && t < atlas.ARRAY {
+        if m.rewritten == 0 { m.first_rewritten = m.from.len().to_u32() }
+        m.rewritten += 1
+        m.put_same(old, new, a, b)
+        return
+    }
+    if t < atlas.ARRAY || old.type_of(a) != t {
+        m.note(CHANGED, p)
+        m.put(new, b, 0)
+        m.was[m.from.len() - (new.end(b) - b)] = p.a
+        return
+    }
+    m.out.push_byte(if t == atlas.OBJECT { '{' } else { '[' })
+    m.from.push(p.b)
+    m.was.push(p.a)
+    old.members(a, mut m.l.a)
+    new.members(b, mut m.l.b)
+    if t == atlas.OBJECT {
+        m.l.members(old, new, a, b, w.seed)
+    } else if same {
+        m.l.to = Vec.from_fn<u32>(m.l.b.len()) { i => i.to_u32() }
+    } else {
+        m.items(old, new, w)
+    }
+    m.lay(mut old, mut new, t == atlas.OBJECT, (old.v.kind[a] & REPEATS) != 0, w.seed)
+}
+
+priv fn Merge.note(mut m: Merge, kind: u8, p: Pair) {
+    m.kind.push(kind)
+    m.at.push(m.from.len().to_u32())
+    m.a.push(p.a)
+    m.b.push(p.b)
+}
+
+/// A value with all that is in it, as it is written.
+priv fn Merge.put(mut m: Merge, s: Side, i: u64, flag: u32) {
+    m.out.push_bytes(s.raw(i))
+    for k in i..s.end(i) {
+        m.from.push(k.to_u32() | flag)
+        m.was.push(if flag == OLD { k.to_u32() } else { NONE })
+    }
+}
+
+/// A value that is the same in both. In there each value has its partner only when both are written
+/// alike.
+priv fn Merge.put_same(mut m: Merge, old: Side, new: Side, a: u64, b: u64) {
+    let first = m.from.len()
+    m.put(new, b, 0)
+    let alike = old.end(a) - a == new.end(b) - b && old.raw(a).eq(new.raw(b))
+    for k in 0..if alike { new.end(b) - b } else { 1 } { m.was[first + k] = (a + k).to_u32() }
+}
+
+/// Puts the members of a pair in one line: those of the new one in their order, and those that were
+/// removed behind the member they followed. With `repeats` they also stay between the copies of
+/// their key, because most programs read the last one.
+priv fn Merge.lay(mut m: Merge, mut old: Side, mut new: Side, object: bool, repeats: bool, seed: u64) {
+    let first = m.line.len()
+    let n = m.l.a.len()
+    let mates = Vec.filled<u32>(n, NONE)
+    for j in 0..m.l.b.len() {
+        let i = m.l.to[j]
+        if i == NONE { continue }
+        mates[i.to_u64()] = j.to_u32()
+        old.mate[m.l.a[i.to_u64()].to_u64()] = m.l.b[j]
+        new.mate[m.l.b[j].to_u64()] = m.l.a[i.to_u64()]
+    }
+    // Removed members with the place they go to, as the number of new members before them.
+    let gone: Vec<(u64, u32)> = []
+    let behind: u64 = 0
+    let sorted = true
+    let before: Vec<u32> = []
+    if repeats {
+        before = Vec.filled<u32>(n, NONE)
+        m.l.t.start(n)
+        let i = n
+        while i > 0 {
+            i -= 1
+            let name = old.name(m.l.a[i].to_u64(), seed)
+            let s = m.l.t.find(name)
+            if m.l.t.has(s) { before[i] = m.l.t.at[s] }
+            if mates[i] != NONE { m.l.t.put(s, name, mates[i]) }
+        }
+        m.l.t.start(n)
+    }
+    for i in 0..n {
+        let follows = behind
+        if repeats {
+            let name = old.name(m.l.a[i].to_u64(), seed)
+            let s = m.l.t.find(name)
+            if m.l.t.has(s) { follows = std.num.max(follows, m.l.t.at[s].to_u64()) }
+            if before[i] != NONE { follows = std.num.min(follows, before[i].to_u64()) }
+            m.l.t.put(s, name, if mates[i] == NONE { follows.to_u32() } else { mates[i] + 1 })
+        }
+        if mates[i] == NONE {
+            if !gone.is_empty() && gone[gone.len() - 1].0 > follows { sorted = false }
+            gone.push((follows, i.to_u32()))
+        } else {
+            behind = mates[i].to_u64() + 1
+        }
+    }
+    if !sorted { sort(mut gone) }
+    let g: u64 = 0
+    for j in 0..m.l.b.len() + 1 {
+        while g < gone.len() && gone[g].0 == j {
+            m.line.push(Pair { a: m.l.a[gone[g].1.to_u64()], b: NONE, no: gone[g].1 | OLD })
+            g += 1
+        }
+        if j < m.l.b.len() { m.line.push(Pair { a: if m.l.to[j] == NONE { NONE } else { m.l.a[m.l.to[j].to_u64()] }, b: m.l.b[j], no: j.to_u32() }) }
+    }
+    m.stack.push(Frame { at: first, from: first, to: m.line.len(), object, numbered: !object && !gone.is_empty() })
+}
+
+/// Pairs the members of two objects by their keys. Of a key that is there more than once, the
+/// copies are paired like the items of a list.
+priv fn Aligner.members(mut l: Aligner, old: Side, new: Side, a: u64, b: u64, seed: u64) {
+    if ((old.v.kind[a] | new.v.kind[b]) & REPEATS) != 0 {
+        l.repeated(old, new, seed)
+        return
+    }
+    let n = l.a.len()
+    l.to.clear()
+    let j: u64 = 0
+    while j < n && j < l.b.len() && old.k[l.a[j].to_u64()] == new.k[l.b[j].to_u64()] {
+        l.to.push(j.to_u32())
+        j += 1
+    }
+    if j == l.b.len() { return }
+    l.t.start(n - j)
+    for i in j..n {
+        let key = old.k[l.a[i].to_u64()]
+        let s = l.t.find(key)
+        l.t.put(s, key, i.to_u32())
+    }
+    for q in j..l.b.len() {
+        let s = l.t.find(new.k[l.b[q].to_u64()])
+        l.to.push(if l.t.has(s) { l.t.at[s] } else { NONE })
+    }
+}
+
+priv fn Aligner.repeated(mut l: Aligner, old: Side, new: Side, seed: u64) {
+    let a = std.mem.replace(mut l.a, [])
+    let b = std.mem.replace(mut l.b, [])
+    let to = Vec.filled<u32>(b.len(), NONE)
+    let ka = by_name(old, a, seed)
+    let kb = by_name(new, b, seed)
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < ka.len() && j < kb.len() {
+        let key = ka[i].0
+        if key < kb[j].0 {
+            i += 1
+            continue
+        }
+        if key > kb[j].0 {
+            j += 1
+            continue
+        }
+        let i0 = i
+        let j0 = j
+        l.a.clear()
+        l.b.clear()
+        while i < ka.len() && ka[i].0 == key {
+            l.a.push(a[ka[i].1.to_u64()])
+            i += 1
+        }
+        while j < kb.len() && kb[j].0 == key {
+            l.b.push(b[kb[j].1.to_u64()])
+            j += 1
+        }
+        if l.a.len() == 1 && l.b.len() == 1 { l.to = [0] } else { l.run(old, new) }
+        for q in 0..l.b.len() {
+            if l.to[q] != NONE { to[kb[j0 + q].1.to_u64()] = ka[i0 + l.to[q].to_u64()].1 }
+        }
+    }
+    l.a = move a
+    l.b = move b
+    l.to = move to
+}
+
+priv fn by_name(s: Side, kids: Vec<u32>, seed: u64) -> Vec<(u64, u32)> {
+    let out = Vec.from_fn<(u64, u32)>(kids.len()) { i => (s.name(kids[i].to_u64(), seed), i.to_u32()) }
+    sort(mut out)
+    out
+}
+
+/// Pairs the items of two lists: by a key that tells them apart when there is one, else in order.
+priv fn Merge.items(mut m: Merge, old: Side, new: Side, w: Wish) {
+    if m.l.a.is_empty() || m.l.b.is_empty() {
+        m.l.to = Vec.filled<u32>(m.l.b.len(), NONE)
+        return
+    }
+    if w.by == 1 {
+        if m.l.by_id(old, new, w.key, w.seed, false) {
+            m.by[5] += 1
+            m.count_moved()
+            return
+        }
+        m.without += 1
+    }
+    if w.by == 0 {
+        for i in 0..IDS.len() {
+            let name: [u8] = IDS[i]
+            if m.l.by_id(old, new, name, w.seed, true) {
+                m.by[i] += 1
+                m.count_moved()
+                return
+            }
+        }
+    }
+    m.l.run(old, new)
+}
+
+priv fn Merge.count_moved(mut m: Merge) {
+    let pairs: Vec<(u32, u32)> = []
+    let last: u32 = 0
+    let sorted = true
+    for j in 0..m.l.to.len() {
+        if m.l.to[j] == NONE { continue }
+        if m.l.to[j] < last { sorted = false }
+        last = m.l.to[j]
+        pairs.push((m.l.to[j], j.to_u32()))
+    }
+    if sorted { return }
+    let all = pairs.len()
+    keep_order(mut pairs)
+    m.moved += all - pairs.len()
+}
+
+/// Pairs items by the text or number under a key. Every item of both lists must have one of its
+/// own, and with `common` at least one must be in both lists. Answers false when that is not so.
+priv fn Aligner.by_id(mut l: Aligner, old: Side, new: Side, name: [u8], seed: u64, common: bool) -> bool {
+    let key = key_number(name, false, seed)
+    // A look at the first items spares most lists the rest.
+    if id_of(old, l.a[0].to_u64(), key, seed) == 0 || id_of(new, l.b[0].to_u64(), key, seed) == 0 { return false }
+    l.t.start(l.a.len())
+    for i in 0..l.a.len() {
+        let x = id_of(old, l.a[i].to_u64(), key, seed)
+        if x == 0 { return false }
+        let s = l.t.find(x)
+        if l.t.has(s) { return false }
+        l.t.put(s, x, i.to_u32())
+    }
+    l.to.clear()
+    let shared = false
+    for j in 0..l.b.len() {
+        let x = id_of(new, l.b[j].to_u64(), key, seed)
+        if x == 0 { return false }
+        let s = l.t.find(x)
+        if l.t.has(s) {
+            // A second item with the same one.
+            if l.t.more[s] != NONE { return false }
+            l.t.more[s] = j.to_u32()
+            if l.t.at[s] != NONE { shared = true }
+            l.to.push(l.t.at[s])
+        } else {
+            l.to.push(NONE)
+        }
+    }
+    if !shared && common { return false }
+    // Items that only the second list has must differ from each other too.
+    l.t.start(l.b.len())
+    for j in 0..l.b.len() {
+        let x = id_of(new, l.b[j].to_u64(), key, seed)
+        let s = l.t.find(x)
+        if l.t.has(s) { return false }
+        l.t.put(s, x, j.to_u32())
+    }
+    true
+}
+
+/// A number for what stands under a key, or 0 when that is no text or number.
+priv fn id_of(s: Side, i: u64, key: u64, seed: u64) -> u64 {
+    if s.type_of(i) != atlas.OBJECT { return 0 }
+    let k = i + 1
+    let end = s.end(i)
+    while k < end && s.k[k] != key { k = s.end(k) }
+    if k >= end { return 0 }
+    let t = s.type_of(k)
+    if t == atlas.STRING || t == atlas.NUMBER { s.simple(k, false, seed) | 1 } else { 0 }
+}

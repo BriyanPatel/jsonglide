@@ -1,0 +1,518 @@
+/// Cards and their places. A card is a container that is not empty (or the root). Its simple
+/// members are its rows. Cards are stored in reading order, so a subtree is a run of indexes.
+namespace atlas
+
+pub const CELL: f64 = 7.2
+pub const HEAD: f64 = 30.0
+pub const ROW: f64 = 22.0
+pub const FOOT: f64 = 7.0
+pub const PAD: f64 = 13.0
+/// Space between the key column and the value column.
+pub const COLUMN: f64 = 16.0
+/// Space between a card and the block of its children, and between columns of children.
+pub const GUTTER: f64 = 62.0
+/// How far left of a child its rail runs.
+pub const RAIL: f64 = 26.0
+pub const SPACING: f64 = 16.0
+/// With more than one column the first row of children hangs below the trunk line.
+pub const DROP: f64 = 40.0
+pub const PORT_Y: f64 = 15.0
+pub const KNOB: f64 = 30.0
+
+pub const ROW_CAP: u64 = 24
+pub const KEY_CELLS: u64 = 24
+pub const VALUE_CELLS: u64 = 40
+pub const TITLE_CELLS: u64 = 28
+pub const HINT_CELLS: u64 = 24
+
+/// A block of children aims to be this much wider than tall, like a screen.
+pub const ASPECT: f64 = 1.5
+/// Blocks up to this height stay in one column: a plain list reads best top to bottom.
+pub const ONE_COLUMN: f64 = 1100.0
+
+pub const FOLDED: u8 = 1
+pub const ALL_ROWS: u8 = 2
+pub const HIDDEN: u8 = 4
+/// First child of its column.
+pub const HEAD_OF_COLUMN: u8 = 8
+/// Not a value but a range of lines, see [[top_batch]]. Its value is the one of its first item.
+pub const GROUP: u8 = 16
+
+pub struct Cards {
+    /// The value this card shows.
+    pub val: Vec<u32>
+    pub up: Vec<u32>
+    pub skip: Vec<u32>
+    pub depth: Vec<u32>
+    /// Position among the members of the parent value.
+    pub ord: Vec<u32>
+    pub members: Vec<u32>
+    pub rows: Vec<u32>
+    /// The sibling card before this one, or `NONE`.
+    pub prev: Vec<u32>
+    /// A member that names the object (`name`, `title`, `id`...), or `NONE`.
+    pub hint: Vec<u32>
+    pub flags: Vec<u8>
+    /// Width of the key column in cells.
+    pub key_cells: Vec<u8>
+    pub w: Vec<f64>
+    pub h: Vec<f64>
+    /// Where the card belongs. A hidden card belongs behind the folded card that hides it.
+    pub x: Vec<f64>
+    pub y: Vec<f64>
+    /// Size of the whole visible subtree.
+    pub sw: Vec<f64>
+    pub sh: Vec<f64>
+    /// For the head of a column after the first: the head of the column before it.
+    pub left: Vec<u32>
+    /// Card of each value, or `NONE` for simple values.
+    pub of: Vec<u32>
+    pub shown: u64
+    /// In JSON Lines the line number of each item, otherwise empty.
+    pub lines: Vec<u32>
+    /// How many lines the largest groups stand for, and how many layers of groups there are. 0 without.
+    pub batch: u32
+    pub layers: u32
+}
+
+pub fn Cards.new() -> Cards {
+    Cards {
+        val: [], up: [], skip: [], depth: [], ord: [], members: [], rows: [], prev: [], hint: [], flags: [],
+        key_cells: [], w: [], h: [], x: [], y: [], sw: [], sh: [], left: [], of: [], shown: 0, lines: [], batch: 0, layers: 0,
+    }
+}
+
+pub fn Cards.len(c: Cards) -> u64 { c.val.len() }
+
+@inline
+pub fn Cards.has(c: Cards, i: u64, flag: u8) -> bool { (c.flags[i] & flag) != 0 }
+
+pub fn Cards.put_flag(mut c: Cards, i: u64, flag: u8, on: bool) {
+    c.flags[i] = if on { c.flags[i] | flag } else { c.flags[i] & ~flag }
+}
+
+/// Adds a card without a size or a place.
+@inline(never)
+priv fn Cards.add(mut c: Cards, mut last: Vec<u32>, value: u64, up: u32, ord: u32, flags: u8) -> u32 {
+    let me = c.val.len().to_u32()
+    c.val.push(value.to_u32())
+    c.up.push(up)
+    c.skip.push(me + 1)
+    c.ord.push(ord)
+    c.members.push(0)
+    c.rows.push(0)
+    // The first child of a card always starts a column, also while it is folded away and has no place.
+    c.flags.push(flags | if up != NONE && last[up.to_u64()] == NONE { HEAD_OF_COLUMN } else { 0 })
+    c.key_cells.push(0)
+    c.w.push(0.0)
+    c.h.push(0.0)
+    c.x.push(0.0)
+    c.y.push(0.0)
+    c.sw.push(0.0)
+    c.sh.push(0.0)
+    c.left.push(NONE)
+    last.push(NONE)
+    if up == NONE {
+        c.depth.push(0)
+        c.prev.push(NONE)
+    } else {
+        let p = up.to_u64()
+        c.depth.push(c.depth[p] + 1)
+        c.prev.push(last[p])
+        last[p] = me
+    }
+    c.hint.push(NONE)
+    me
+}
+
+/// Builds the cards of a parsed document, without places. `lines` are the line numbers of the items
+/// when it is JSON Lines.
+pub fn Cards.build(d: [u8], v: Values, move lines: Vec<u32> = []) -> Cards {
+    let c = Cards.new()
+    let n = v.len()
+    c.batch = top_batch(lines)
+    c.lines = move lines
+    // The groups that are being filled, the largest first.
+    let groups: Vec<u32> = []
+    let size = c.batch
+    while size > 1 {
+        c.layers += 1
+        groups.push(NONE)
+        size /= FEW
+    }
+    c.of = Vec.with_capacity(n)
+    let last: Vec<u32> = []
+    for i in 0..n {
+        let up_v = v.up[i]
+        let card_up = if up_v == NONE { NONE } else { c.of[up_v.to_u64()] }
+        let ord: u32 = if card_up == NONE { 0 } else { c.members[card_up.to_u64()] }
+        if card_up != NONE { c.members[card_up.to_u64()] = ord + 1 }
+        let is_card = up_v == NONE || (v.is_container(i) && !v.is_empty_container(i))
+        if card_up != NONE && (!is_card || v.has_key(i)) {
+            c.rows[card_up.to_u64()] += 1
+        }
+        if !is_card {
+            c.of.push(NONE)
+        } else {
+            let holder = card_up
+            if c.batch > 0 && up_v == 0 {
+                let line = c.lines[ord.to_u64()]
+                for k in 0..groups.len() {
+                    if groups[k] == NONE || c.first_line(groups[k].to_u64()) + c.size_of(groups[k].to_u64()) <= line {
+                        groups[k] = c.add(mut last, i, holder, ord, GROUP | FOLDED)
+                    }
+                    holder = groups[k]
+                    c.members[holder.to_u64()] += 1
+                }
+            }
+            let me = c.add(mut last, i, holder, ord, 0)
+            c.of.push(me)
+        }
+    }
+    // A simple root is a card with one row: itself.
+    if n == 1 && !v.is_container(0) {
+        c.rows[0] = 1
+        c.members[0] = 1
+    }
+    let k = c.len()
+    while k > 1 {
+        k -= 1
+        let p = c.up[k].to_u64()
+        if c.skip[k] > c.skip[p] { c.skip[p] = c.skip[k] }
+    }
+    for i in 0..c.len() {
+        if !c.has(i, GROUP) { c.name(d, v, i) }
+        c.fit(d, v, i)
+    }
+    c
+}
+
+/// A long file of lines gets groups that start folded, or its map would be a wall of cards that all
+/// look alike. A group holds a hundred lines, or a hundred groups, so that never more come up at once.
+pub const LONG: u64 = 1000
+pub const FEW: u32 = 100
+
+priv fn top_batch(lines: Vec<u32>) -> u32 {
+    if lines.len() <= LONG { return 0 }
+    let size = FEW
+    while lines[lines.len() - 1] / size > FEW { size *= FEW }
+    size
+}
+
+/// How many lines a group stands for, the first one, and the last.
+priv fn Cards.size_of(c: Cards, i: u64) -> u32 {
+    let size = c.batch
+    for _k in 1..c.depth[i] { size /= FEW }
+    size
+}
+
+pub fn Cards.first_line(c: Cards, i: u64) -> u32 {
+    let size = c.size_of(i)
+    (c.lines[c.ord[i].to_u64()] - 1) / size * size + 1
+}
+
+pub fn Cards.last_line(c: Cards, i: u64) -> u32 { std.num.min(c.first_line(i) + c.size_of(i) - 1, c.lines[c.lines.len() - 1]) }
+
+/// The nearest card around `i` that stands for a value, or `NONE`.
+pub fn Cards.outer(c: Cards, i: u64) -> u32 {
+    let up = c.up[i]
+    while up != NONE && c.has(up.to_u64(), GROUP) { up = c.up[up.to_u64()] }
+    up
+}
+
+/// The item before the first one of a group: the last one of the group before it, or `NONE`.
+pub fn Cards.item_before(c: Cards, i: u64) -> u32 {
+    let k = c.up[i]
+    while k != NONE && c.has(k.to_u64(), GROUP) {
+        if c.prev[k.to_u64()] != NONE {
+            let at = c.prev[k.to_u64()].to_u64()
+            while c.has(at, GROUP) { at = c.last_child(at) }
+            return at.to_u32()
+        }
+        k = c.up[k.to_u64()]
+    }
+    NONE
+}
+
+/// The last card right below `i`, which has some.
+pub fn Cards.last_child(c: Cards, i: u64) -> u64 {
+    let k = c.skip[i].to_u64() - 1
+    while c.up[k].to_u64() != i { k = c.up[k].to_u64() }
+    k
+}
+
+/// How item `ord` of value `list` is numbered: from 0, but the lines of a file by their line.
+@inline
+pub fn Cards.number(c: Cards, list: u64, ord: u64) -> u64 { if list == 0 && ord < c.lines.len() { c.lines[ord].to_u64() } else { ord } }
+
+/// Whether the card is a line of the file.
+@inline
+pub fn Cards.is_line(c: Cards, v: Values, i: u64) -> bool { c.lines.len() > 0 && v.up[c.val[i].to_u64()] == 0 }
+
+/// Cells of the title of a card that has no key.
+pub fn Cards.number_cells(c: Cards, v: Values, i: u64) -> u64 {
+    if c.has(i, GROUP) { return 7 + grouped(c.first_line(i).to_u64()) + grouped(c.last_line(i).to_u64()) }
+    if c.is_line(v, i) { 5 + grouped(c.number(0, c.ord[i].to_u64())) } else { digits(c.ord[i].to_u64()) }
+}
+
+/// Finds the member that names card `i`. An edit can make another member the best name.
+pub fn Cards.name(mut c: Cards, d: [u8], v: Values, i: u64) { c.hint[i] = find_hint(d, v, c, i) }
+
+/// The value shown in row `r` of card `i`.
+pub fn Cards.row_value(c: Cards, v: Values, i: u64, r: u64) -> u64 {
+    let root = c.val[i].to_u64()
+    if v.skip[root].to_u64() == root + 1 { return root }
+    // With no nested members the rows are the next values, however many there are.
+    if v.skip[root].to_u64() - root - 1 == c.rows[i].to_u64() { return root + 1 + r }
+    let k = root + 1
+    let left = r
+    let object = v.type_of(root) == OBJECT
+    loop {
+        if object || c.of[k] == NONE {
+            if left == 0 { return k }
+            left -= 1
+        }
+        k = v.skip[k].to_u64()
+    }
+}
+
+/// The next row's value after `k`, which is itself a row of card `i`. Past the end it answers the
+/// end of the card's values.
+@inline
+pub fn Cards.next_row(c: Cards, v: Values, object: bool, k: u64, end: u64) -> u64 {
+    let n = v.skip[k].to_u64()
+    while !object && n < end && c.of[n] != NONE { n = v.skip[n].to_u64() }
+    n
+}
+
+/// Rows drawn now, not counting the "more" line.
+pub fn Cards.open_rows(c: Cards, i: u64) -> u64 {
+    let n = c.rows[i].to_u64()
+    if n <= ROW_CAP + 1 || c.has(i, ALL_ROWS) { n } else { ROW_CAP }
+}
+
+pub fn Cards.has_more(c: Cards, i: u64) -> bool { c.open_rows(i) < c.rows[i].to_u64() }
+
+pub fn Cards.has_kids(c: Cards, i: u64) -> bool { c.skip[i].to_u64() > i + 1 }
+
+/// The card a value is drawn on, and its row there. The row is `NONE` for the card itself.
+pub fn Cards.place_of(c: Cards, v: Values, value: u64) -> (u64, u32) {
+    let me = c.of[value]
+    if me != NONE { return (me.to_u64(), NONE) }
+    let p = v.up[value].to_u64()
+    let card = c.of[p].to_u64()
+    if v.skip[p].to_u64() - p - 1 == c.rows[card].to_u64() { return (card, (value - p - 1).to_u32()) }
+    let object = v.type_of(p) == OBJECT
+    let r: u32 = 0
+    let k = p + 1
+    while k < value {
+        if object || c.of[k] == NONE { r += 1 }
+        k = v.skip[k].to_u64()
+    }
+    (card, r)
+}
+
+/// The nearest card that can be seen: itself, or the folded card that hides it.
+pub fn Cards.visible_holder(c: Cards, i: u64) -> u64 {
+    let k = i
+    while c.has(k, HIDDEN) { k = c.up[k].to_u64() }
+    k
+}
+
+const HINTS: [str; 9] = ["name", "title", "label", "id", "key", "slug", "code", "type", "kind"]
+
+priv fn find_hint(d: [u8], v: Values, c: Cards, i: u64) -> u32 {
+    let root = c.val[i].to_u64()
+    if v.type_of(root) != OBJECT || v.has_key(root) { return NONE }
+    let best = NONE
+    let rank: u64 = HINTS.len()
+    let k = root + 1
+    let seen: u64 = 0
+    while k < v.skip[root].to_u64() && seen < 16 {
+        let t = v.type_of(k)
+        if t == STRING || t == NUMBER {
+            let key = d[v.key_a[k].to_u64() + 1..v.key_b[k].to_u64() - 1]
+            for j in 0..rank {
+                let want: [u8] = HINTS[j]
+                if key.eq(want) {
+                    rank = j
+                    best = k.to_u32()
+                    break
+                }
+            }
+        }
+        seen += 1
+        k = v.skip[k].to_u64()
+    }
+    best
+}
+
+/// Cells of a number written like 12,345.
+priv fn grouped(n: u64) -> u64 { digits(n) + (digits(n) - 1) / 3 }
+
+pub fn digits(n: u64) -> u64 {
+    let k: u64 = 1
+    let x = n
+    while x >= 10 {
+        x /= 10
+        k += 1
+    }
+    k
+}
+
+/// Cells of a value as a row shows it: strings keep their quotes, containers show their count.
+pub fn row_cells(d: [u8], v: Values, c: Cards, k: u64) -> u64 {
+    let t = v.type_of(k)
+    let a = v.val_a[k].to_u64()
+    let b = v.val_b[k].to_u64()
+    if t == STRING {
+        let n = measure(d, a + 1, b - 1, (v.kind[k] & VAL_ESC) != 0, VALUE_CELLS) + 2
+        return if n > VALUE_CELLS { VALUE_CELLS } else { n }
+    }
+    if t >= ARRAY {
+        if c.of[k] == NONE { return 2 }
+        return 2 + digits(c.members[c.of[k].to_u64()].to_u64())
+    }
+    if b - a > VALUE_CELLS { VALUE_CELLS } else { b - a }
+}
+
+priv fn key_cells(d: [u8], v: Values, k: u64) -> u64 {
+    if !v.has_key(k) { return digits(v.ordinal(k)) }
+    let n = measure(d, v.key_a[k].to_u64() + 1, v.key_b[k].to_u64() - 1, (v.kind[k] & KEY_ESC) != 0, KEY_CELLS)
+    if n > KEY_CELLS { KEY_CELLS } else { n }
+}
+
+/// Works out the size of card `i` from what it shows.
+pub fn Cards.fit(mut c: Cards, d: [u8], v: Values, i: u64) {
+    let root = c.val[i].to_u64()
+    let rows = c.open_rows(i)
+    let object = v.type_of(root) == OBJECT
+    let keys: u64 = 0
+    let vals: u64 = 0
+    if rows > 0 {
+        let k = c.row_value(v, i, 0)
+        let end = v.skip[root].to_u64()
+        for _r in 0..rows {
+            if object {
+                let kc = key_cells(d, v, k)
+                if kc > keys { keys = kc }
+            }
+            let vc = row_cells(d, v, c, k)
+            if vc > vals { vals = vc }
+            k = c.next_row(v, object, k, end)
+        }
+        if v.type_of(root) == ARRAY { keys = digits(if root == 0 && c.lines.len() > 0 { c.lines[c.lines.len() - 1].to_u64() } else { c.members[i].to_u64() }) }
+    }
+    c.key_cells[i] = keys.to_u8()
+    let title: u64 = if root == 0 { 1 } else if v.has_key(root) {
+        let n = measure(d, v.key_a[root].to_u64() + 1, v.key_b[root].to_u64() - 1, (v.kind[root] & KEY_ESC) != 0, TITLE_CELLS)
+        if n > TITLE_CELLS { TITLE_CELLS } else { n }
+    } else {
+        c.number_cells(v, i)
+    }
+    if c.hint[i] != NONE {
+        let n = row_cells(d, v, c, c.hint[i].to_u64())
+        title += 1 + if n > HINT_CELLS { HINT_CELLS } else { n }
+    }
+    let head = (title + 4 + digits(c.members[i].to_u64())).to_f64() * CELL + if c.has_kids(i) { KNOB } else { 0.0 }
+    let body = (keys + vals).to_f64() * CELL + if keys > 0 { COLUMN } else { 0.0 }
+    let inner = std.f64.max(std.f64.max(head, body), 92.0)
+    c.w[i] = (inner + PAD * 2.0).ceil()
+    let lines = rows + if c.has_more(i) { 1 } else { 0 }
+    c.h[i] = HEAD + if lines > 0 { lines.to_f64() * ROW + FOOT } else { 0.0 }
+}
+
+/// Gives every card its place. Children sit to the right of their parent, in reading order. A long
+/// list wraps into as many equal columns as make the block about screen shaped.
+pub fn Cards.arrange(mut c: Cards) {
+    let n = c.len()
+    c.shown = 0
+    for i in 0..n {
+        let p = c.up[i]
+        let hidden = p != NONE && c.has(p.to_u64(), HIDDEN | FOLDED)
+        c.put_flag(i, HIDDEN, hidden)
+        if !hidden { c.shown += 1 }
+    }
+    let i = n
+    while i > 0 {
+        i -= 1
+        c.sw[i] = c.w[i]
+        c.sh[i] = c.h[i]
+        if !c.has(i, HIDDEN | FOLDED) && c.has_kids(i) { c.pack(i) }
+    }
+    if n > 0 {
+        c.x[0] = 0.0
+        c.y[0] = 0.0
+    }
+    for k in 1..n {
+        let p = c.up[k].to_u64()
+        if c.has(p, HIDDEN) {
+            c.x[k] = c.x[p]
+            c.y[k] = c.y[p]
+        } else if c.has(p, FOLDED) {
+            c.x[k] = c.x[p] + c.w[p] - c.w[k] * 0.5
+            c.y[k] = c.y[p]
+        } else {
+            c.x[k] += c.x[p]
+            c.y[k] += c.y[p]
+        }
+    }
+}
+
+/// Places the children of `p` relative to it and sizes its subtree.
+priv fn Cards.pack(mut c: Cards, p: u64) {
+    let end = c.skip[p].to_u64()
+    let total: f64 = 0.0
+    let widest: f64 = 0.0
+    let tallest: f64 = 0.0
+    let k = p + 1
+    while k < end {
+        total += c.sh[k] + SPACING
+        widest = std.f64.max(widest, c.sw[k])
+        tallest = std.f64.max(tallest, c.sh[k])
+        k = c.skip[k].to_u64()
+    }
+    let columns = if total - SPACING <= ONE_COLUMN {
+        1.0
+    } else {
+        std.f64.max(1.0, (ASPECT * total / (widest + GUTTER)).sqrt().round_ties_even())
+    }
+    // A column may run a little over rather than leave one card alone in the next.
+    let limit = if columns <= 1.0 { std.f64.INFINITY } else { std.f64.max(std.f64.max(total / columns, tallest), ONE_COLUMN * 0.5) + SPACING }
+    let wraps = total - SPACING > limit
+    let top = if wraps { DROP } else { 0.0 }
+    let x = c.w[p] + GUTTER
+    let y = top
+    let col_w: f64 = 0.0
+    let deepest: f64 = 0.0
+    let head = NONE
+    let first = true
+    k = p + 1
+    while k < end {
+        let h = c.sh[k]
+        let fresh = first
+        if !first && y - top + h > limit {
+            x += col_w + GUTTER
+            y = top
+            col_w = 0.0
+            fresh = true
+        }
+        first = false
+        c.put_flag(k, HEAD_OF_COLUMN, fresh)
+        if fresh {
+            c.left[k] = head
+            head = k.to_u32()
+        } else {
+            c.left[k] = NONE
+        }
+        c.x[k] = x
+        c.y[k] = y
+        y += h
+        deepest = std.f64.max(deepest, y)
+        y += SPACING
+        col_w = std.f64.max(col_w, c.sw[k])
+        k = c.skip[k].to_u64()
+    }
+    c.sw[p] = x + col_w
+    c.sh[p] = std.f64.max(c.h[p], deepest)
+}

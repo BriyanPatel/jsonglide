@@ -1,0 +1,266 @@
+/// Text for people: decoding JSON strings, measuring them in monospace cells, and writing paths.
+namespace atlas
+
+priv fn hex_val(c: u8) -> u32 {
+    if c <= '9' { (c - '0').to_u32() } else if c >= 'a' { (c - 'a').to_u32() + 10 } else { (c - 'A').to_u32() + 10 }
+}
+
+priv fn hex4(d: [u8], a: u64) -> u32 {
+    (hex_val(d[a]) << 12) | (hex_val(d[a + 1]) << 8) | (hex_val(d[a + 2]) << 4) | hex_val(d[a + 3])
+}
+
+@derive(Copy)
+pub struct Scalar {
+    pub c: u32
+    /// Offset of the next one.
+    pub next: u64
+    /// Half of a surrogate pair on its own: legal in JSON, but not a character.
+    pub lone: bool
+}
+
+/// The character at `i` in the raw inside of a valid JSON string.
+pub fn next_scalar(d: [u8], i: u64) -> Scalar {
+    let c = d[i]
+    if c == '\\' {
+        let e = d[i + 1]
+        if e != 'u' {
+            let r: u32 = if e == 'n' { 10 } else if e == 't' { 9 } else if e == 'r' { 13 } else if e == 'b' { 8 } else if e == 'f' { 12 } else { e.to_u32() }
+            return Scalar { c: r, next: i + 2, lone: false }
+        }
+        let hi = hex4(d, i + 2)
+        if hi >= 0xD800 && hi < 0xDC00 && i + 11 < d.len() && d[i + 6] == '\\' && d[i + 7] == 'u' {
+            let lo = hex4(d, i + 8)
+            if lo >= 0xDC00 && lo < 0xE000 {
+                return Scalar { c: 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00), next: i + 12, lone: false }
+            }
+        }
+        if hi >= 0xD800 && hi < 0xE000 { return Scalar { c: 0xFFFD, next: i + 6, lone: true } }
+        return Scalar { c: hi, next: i + 6, lone: false }
+    }
+    if c < 0x80 { return Scalar { c: c.to_u32(), next: i + 1, lone: false } }
+    if c < 0xE0 { return Scalar { c: ((c & 0x1F).to_u32() << 6) | (d[i + 1] & 0x3F).to_u32(), next: i + 2, lone: false } }
+    if c < 0xF0 {
+        return Scalar { c: ((c & 0x0F).to_u32() << 12) | ((d[i + 1] & 0x3F).to_u32() << 6) | (d[i + 2] & 0x3F).to_u32(), next: i + 3, lone: false }
+    }
+    Scalar {
+        c: ((c & 0x07).to_u32() << 18) | ((d[i + 1] & 0x3F).to_u32() << 12) | ((d[i + 2] & 0x3F).to_u32() << 6) | (d[i + 3] & 0x3F).to_u32(),
+        next: i + 4, lone: false,
+    }
+}
+
+pub fn put_utf8(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+    } else if c < 0x800 {
+        out.push_byte((0xC0 | (c >> 6)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((0xE0 | (c >> 12)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else {
+        out.push_byte((0xF0 | (c >> 18)).to_u8())
+        out.push_byte((0x80 | ((c >> 12) & 0x3F)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    }
+}
+
+/// Decodes the inside of a JSON string. Answers false when it holds half a surrogate pair, which
+/// has no UTF-8 form: the caller must then keep the escaped text.
+pub fn decode_string(d: [u8], a: u64, b: u64, mut out: std.bytes.Bytes) -> bool {
+    let clean = true
+    let i = a
+    while i < b {
+        let s = next_scalar(d, i)
+        if s.lone { clean = false }
+        put_utf8(mut out, s.c)
+        i = s.next
+    }
+    clean
+}
+
+/// Writes `text` (valid UTF-8) as a JSON string with its quotes. Only what must be escaped is.
+pub fn encode_string(text: [u8], mut out: std.bytes.Bytes) {
+    out.push_byte('"')
+    for c in text {
+        if c == '"' || c == '\\' {
+            out.push_byte('\\')
+            out.push_byte(c)
+        } else if c >= 32 {
+            out.push_byte(c)
+        } else if c == '\n' {
+            out.push_str("\\n")
+        } else if c == '\r' {
+            out.push_str("\\r")
+        } else if c == '\t' {
+            out.push_str("\\t")
+        } else if c == 8 {
+            out.push_str("\\b")
+        } else if c == 12 {
+            out.push_str("\\f")
+        } else {
+            out.push_str("\\u00")
+            let hex: [u8; 16] = b"0123456789abcdef"
+            out.push_byte(hex[(c >> 4).to_u64()])
+            out.push_byte(hex[(c & 15).to_u64()])
+        }
+    }
+    out.push_byte('"')
+}
+
+/// How many monospace cells a character takes. Control characters show as one-cell symbols.
+@inline
+pub fn cells_of(c: u32) -> u64 {
+    if c < 0x7F { return 1 }
+    if c < 0xA0 { return 1 }
+    std.text.char_width(std.text.Char(c))
+}
+
+/// What is drawn for a character that would otherwise break the line or vanish.
+pub fn shown(c: u32) -> u32 {
+    if c == 10 {
+        0x21B5
+    } else if c == 9 {
+        0x21E5
+    } else if c < 32 {
+        0x2400 + c
+    } else if c == 127 {
+        0x2421
+    } else if (c >= 0x80 && c < 0xA0) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) || c == 0x2028 || c == 0x2029 || c == 0xFFFE || c == 0xFFFF {
+        // C1 controls, line separators and direction overrides could disguise a value, and the last
+        // two would make an SVG file that no reader accepts.
+        0xFFFD
+    } else {
+        c
+    }
+}
+
+/// Cells needed by a string body, stopping once it is past `cap`.
+pub fn measure(d: [u8], a: u64, b: u64, esc: bool, cap: u64) -> u64 {
+    let n: u64 = 0
+    let i = a
+    while i < b {
+        if n > cap { return n }
+        let c = d[i]
+        if c < 0x80 && (c != '\\' || !esc) {
+            n += 1
+            i += 1
+        } else {
+            let s = next_scalar(d, i)
+            n += cells_of(shown(s.c))
+            i = s.next
+        }
+    }
+    n
+}
+
+/// Copies a string body for display: decoded, control characters made visible, and cut with an
+/// ellipsis when it needs more than `cap` cells.
+pub fn put_shown(d: [u8], a: u64, b: u64, esc: bool, cap: u64, mut out: std.bytes.Bytes) {
+    if measure(d, a, b, esc, cap) > cap {
+        put_cut(d, a, b, esc, cap, mut out)
+        return
+    }
+    let _ = put_cells(d, a, b, esc, cap, mut out)
+}
+
+/// The same, always cut: at most `cap` cells with the ellipsis.
+pub fn put_cut(d: [u8], a: u64, b: u64, esc: bool, cap: u64, mut out: std.bytes.Bytes) {
+    let _ = put_cells(d, a, b, esc, cap - 1, mut out)
+    put_utf8(mut out, 0x2026)
+}
+
+priv fn put_cells(d: [u8], a: u64, b: u64, esc: bool, room: u64, mut out: std.bytes.Bytes) -> u64 {
+    let n: u64 = 0
+    let i = a
+    while i < b {
+        let c = d[i]
+        let s = if c < 0x80 && (c != '\\' || !esc) { Scalar { c: c.to_u32(), next: i + 1, lone: false } } else { next_scalar(d, i) }
+        let g = shown(s.c)
+        let w = cells_of(g)
+        if n + w > room { break }
+        put_utf8(mut out, g)
+        n += w
+        i = s.next
+    }
+    n
+}
+
+priv fn plain_name(d: [u8]) -> bool {
+    if d.len() == 0 || (d[0] >= '0' && d[0] <= '9') { return false }
+    for c in d {
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') { return false }
+    }
+    true
+}
+
+/// Position of value `i` among the members of its parent.
+pub fn Values.ordinal(v: Values, i: u64) -> u64 {
+    let p = v.up[i]
+    if p == NONE { return 0 }
+    if !v.place.is_empty() && v.place[i] != NONE { return (v.place[i] & ~GONE).to_u64() }
+    let n: u64 = 0
+    let k = p.to_u64() + 1
+    while k < i {
+        n += 1
+        k = v.skip[k].to_u64()
+    }
+    n
+}
+
+/// The JSONPath of a value: `$.store.book[0]['odd key']`. Names that are not plain use the
+/// bracket form of RFC 9535 with its escapes.
+pub fn put_path(d: [u8], v: Values, i: u64, mut out: std.bytes.Bytes) {
+    let chain: Vec<u32> = []
+    let k = i.to_u32()
+    while k != NONE {
+        chain.push(k)
+        k = v.up[k.to_u64()]
+    }
+    out.push_byte('$')
+    let at = chain.len() - 1
+    while at > 0 {
+        at -= 1
+        put_path_step(d, v, chain[at].to_u64(), mut out)
+    }
+}
+
+pub fn put_path_step(d: [u8], v: Values, i: u64, mut out: std.bytes.Bytes) {
+    if !v.has_key(i) {
+        out.push_byte('[')
+        out.push_u64(v.ordinal(i))
+        out.push_byte(']')
+        return
+    }
+    let a = v.key_a[i].to_u64() + 1
+    let b = v.key_b[i].to_u64() - 1
+    if plain_name(d[a..b]) {
+        out.push_byte('.')
+        out.push_bytes(d[a..b])
+        return
+    }
+    out.push_str("['")
+    let at = a
+    while at < b {
+        let c = d[at]
+        if c == '\'' {
+            out.push_str("\\'")
+            at += 1
+        } else if c == '\\' {
+            if d[at + 1] == '"' {
+                out.push_byte('"')
+                at += 2
+            } else {
+                // Every other JSON escape means the same inside a JSONPath name.
+                let next = next_scalar(d, at).next
+                out.push_bytes(d[at..next])
+                at = next
+            }
+        } else {
+            out.push_byte(c)
+            at += 1
+        }
+    }
+    out.push_str("']")
+}

@@ -1,0 +1,103 @@
+namespace atlas
+
+priv struct Made { v: Values, c: Cards }
+
+priv fn made(s: str) -> Made {
+    let d: [u8] = s
+    let p = Parser.new()
+    let v = Values.new()
+    p.begin(d)
+    while !p.step(d, mut v, 1000) {}
+    assert p.fault == .None
+    let c = Cards.build(d, v)
+    c.arrange()
+    Made { v, c }
+}
+
+priv fn many(n: u64) -> str {
+    let s = "["
+    for i in 0..n {
+        if i > 0 { s.push(",") }
+        s.push("{\"id\":$i,\"tags\":[1,2],\"at\":{\"x\":1}}")
+    }
+    s.push("]")
+    s
+}
+
+/// No two visible cards may overlap, and every child is to the right of its parent.
+priv fn check_places(c: Cards) {
+    for i in 0..c.len() {
+        if c.has(i, HIDDEN) { continue }
+        if c.up[i] != NONE {
+            let p = c.up[i].to_u64()
+            assert c.x[i] >= c.x[p] + c.w[p] + GUTTER - 0.001
+            assert c.y[i] >= c.y[p] - 0.001
+            assert c.x[i] + c.sw[i] <= c.x[p] + c.sw[p] + 0.001
+            assert c.y[i] + c.sh[i] <= c.y[p] + c.sh[p] + 0.001
+        }
+        for k in i + 1..c.len() {
+            if c.has(k, HIDDEN) { continue }
+            let apart = c.x[k] >= c.x[i] + c.w[i] || c.x[i] >= c.x[k] + c.w[k] || c.y[k] >= c.y[i] + c.h[i] || c.y[i] >= c.y[k] + c.h[k]
+            assert apart
+        }
+    }
+}
+
+test "cards, rows and links" {
+    let m = made(r#"{"a":1,"b":{"c":[],"d":[1,{"e":2},3]},"f":{}}"#)
+    let c = m.c
+    // Cards: root, b, d, {e}. The empty containers c and f are rows.
+    assert c.len() == 4
+    assert c.rows[0] == 3 && c.members[0] == 3
+    assert c.rows[1] == 2
+    assert c.rows[2] == 2 && c.members[2] == 3
+    assert c.ord[3] == 1 && c.depth[3] == 3 && c.up[3] == 2 && c.skip[0] == 4
+    // Row 1 of the mixed array is its third item.
+    let k = c.row_value(m.v, 2, 1)
+    assert m.v.ordinal(k) == 2
+    assert c.place_of(m.v, k) == (2, 1)
+    assert c.place_of(m.v, c.val[3].to_u64()) == (3, NONE)
+}
+
+test "a simple root is one card with one row" {
+    let m = made("42")
+    assert m.c.len() == 1 && m.c.rows[0] == 1 && m.c.row_value(m.v, 0, 0) == 0
+    let e = made("{}")
+    assert e.c.len() == 1 && e.c.rows[0] == 0
+}
+
+test "places never overlap, folded or not" {
+    let m = made(many(60))
+    check_places(m.c)
+    assert m.c.shown == m.c.len()
+    m.c.put_flag(1, FOLDED, true)
+    m.c.arrange()
+    check_places(m.c)
+    assert m.c.shown == m.c.len() - 2
+    assert m.c.visible_holder(3) == 1
+}
+
+test "a long list becomes a block, not a line" {
+    let m = made(many(3000))
+    let ratio = m.c.sw[0] / m.c.sh[0]
+    assert ratio > 0.6 && ratio < 3.5
+}
+
+test "long cards are cut to a few rows until opened" {
+    let s = "["
+    for i in 0..500u64 { s.push(if i > 0 { ",$i" } else { "0" }) }
+    s.push("]")
+    let d: [u8] = s
+    let m = made(s)
+    assert m.c.open_rows(0) == ROW_CAP && m.c.has_more(0)
+    let h = m.c.h[0]
+    m.c.put_flag(0, ALL_ROWS, true)
+    m.c.fit(d, m.v, 0)
+    assert m.c.open_rows(0) == 500 && !m.c.has_more(0) && m.c.h[0] > h
+}
+
+test "an array item borrows a name from its fields" {
+    let m = made(r#"[{"id":7,"name":"Ada"},{"x":1}]"#)
+    assert m.v.ordinal(m.c.hint[1].to_u64()) == 1
+    assert m.c.hint[2] == NONE
+}

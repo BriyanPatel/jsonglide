@@ -1,0 +1,88 @@
+/// What the tree and the table show of a value: a short text, and what is to be seen on it.
+namespace atlas
+
+/// Flags of [[State.signs]] above the type in the lowest four bits. A mark is a meaning plus one,
+/// or 0. `INNER` ones speak for what a value holds.
+pub const SIGN_MARK: u32 = 16
+pub const SIGN_INNER_MARK: u32 = 128
+pub const SIGN_HIT: u32 = 1024
+pub const SIGN_NOW: u32 = 2048
+pub const SIGN_INNER_HIT: u32 = 4096
+pub const SIGN_REPEATED: u32 = 8192
+pub const SIGN_HOLDS: u32 = 16384
+pub const SIGN_OPEN: u32 = 32768
+
+/// The two views, and the numbers they hand over. Nothing is in here until one is opened.
+pub struct Views {
+    pub tree: Tree
+    pub table: Table
+    pub out: Vec<u32>
+}
+
+pub fn Views.new() -> Views { Views { tree: Tree.new(), table: Table.new(), out: [] } }
+
+priv fn sign_of(bits: u8) -> u32 { if bits == 0 { 0 } else { meaning(bits) + 1 } }
+
+pub fn State.signs(st: State, i: u64) -> u32 {
+    let out = st.v.type_of(i).to_u32()
+    if (st.v.kind[i] & DUP_KEY) != 0 { out |= SIGN_REPEATED }
+    let card = st.c.of[i]
+    let holds = card != NONE && st.v.is_container(i) && !st.v.is_empty_container(i)
+    if holds { out |= SIGN_HOLDS }
+    let hits: [u32] = st.find.hits
+    let k = st.find.from(i.to_u32())
+    if k < hits.len() && hits[k].to_u64() == i {
+        out |= SIGN_HIT
+        if st.find.current == k.to_u32() { out |= SIGN_NOW }
+        k += 1
+    }
+    if k < hits.len() && hits[k] < st.v.skip[i] { out |= SIGN_INNER_HIT }
+    if st.marks.on() {
+        out |= sign_of(st.marks.of[i]) * SIGN_MARK
+        if holds { out |= sign_of(st.marks.below[card.to_u64()] | (st.marks.own[card.to_u64()] & ~st.marks.of[i])) * SIGN_INNER_MARK }
+    }
+    out
+}
+
+/// Whether text without its quotes would look like something else: a number, `null`, nothing.
+priv fn misleads(d: [u8]) -> bool {
+    if d.len() == 0 || d[0] == ' ' || d[d.len() - 1] == ' ' { return true }
+    let (_k, t) = scan_scalar(d, 0)
+    t.fault == .None && t.end == d.len()
+}
+
+/// The key of a value.
+pub fn State.name(st: State, i: u64, cap: u64, mut out: std.bytes.Bytes) { put_shown(st.src, st.v.key_a[i].to_u64() + 1, st.v.key_b[i].to_u64() - 1, (st.v.kind[i] & KEY_ESC) != 0, cap, mut out) }
+
+/// A value in about `cap` cells. In a table (`role` 1) quotes are left out where they are not needed.
+/// It says what is in an object or a list, not only how much, unless `role` is 3.
+pub fn State.short(st: State, i: u64, cap: u64, role: u32, mut out: std.bytes.Bytes) {
+    st.put_short(i, cap, role, mut out)
+    if role == 3 || !st.v.is_container(i) { return }
+    let end = st.v.skip[i].to_u64()
+    let k = i + 1
+    let start = out.len()
+    while k < end {
+        out.push_str(if k == i + 1 { "  " } else { ", " })
+        if out.len() - start > cap {
+            put_utf8(mut out, 0x2026)
+            return
+        }
+        if st.v.has_key(k) {
+            st.name(k, KEY_CELLS, mut out)
+            out.push_str(": ")
+        }
+        st.put_short(k, KEY_CELLS, role, mut out)
+        k = st.v.skip[k].to_u64()
+    }
+}
+
+priv fn State.put_short(st: State, i: u64, cap: u64, role: u32, mut out: std.bytes.Bytes) {
+    let a = st.v.val_a[i].to_u64()
+    let b = st.v.val_b[i].to_u64()
+    if role == 1 && st.v.type_of(i) == STRING && !misleads(st.src[a + 1..b - 1]) {
+        put_shown(st.src, a + 1, b - 1, (st.v.kind[i] & VAL_ESC) != 0, cap, mut out)
+    } else {
+        put_value(st, i, cap, mut out)
+    }
+}
