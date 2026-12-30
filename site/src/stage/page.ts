@@ -86,7 +86,9 @@ export class Page {
 
   async load(name: string, i: number) {
     const theme = root.dataset.theme, id = name + theme; if (this.want.has(id)) return; this.want.add(id);
-    const im = new Image(); im.src = url(name); await im.decode();
+    const im = new Image(); im.src = url(name);
+    // a visitor who leaves cancels the pictures further down; only the first one is needed
+    try { await im.decode(); } catch (e) { if (i) return; throw e; }
     if (root.dataset.theme === theme) { this.stage.setFace(i, im); this.wake(); }
   }
   async start() {

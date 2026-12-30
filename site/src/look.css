@@ -177,6 +177,8 @@ img, video { display: block; max-width: 100%; }
 .ask p { margin-right: 8px; } .ask button { min-width: 44px; height: 34px; border-radius: 8px; color: var(--ink); font-weight: 600; }
 @media (hover: hover) { .ask button:hover { background: var(--press); } }
 @media (max-width: 900px) { .ask { left: 0; right: 0; margin-inline: auto; width: max-content; bottom: 9px; font-size: 14px; } }
+@media (max-width: 480px) { .top .wide { gap: 8px; padding-inline: 18px; } .top-end { gap: 2px; } .mark { gap: 6px; } .mark .logo { height: 18px; } .top .button { padding: 0 11px; } .beta { padding: 2px 5px; font-size: 11.5px; } }
+@media (max-width: 350px) { .top .beta { display: none; } }
 @media (max-width: 380px) { .top .wide { gap: 10px; padding-inline: 18px; } .top-end { gap: 2px; } .mark { gap: 6px; } .mark .logo { height: 17px; } .beta { padding: 2px 5px; font-size: 11.5px; } .top .button { padding: 0 11px; } }
 @media (max-width: 360px) { .ask { font-size: 12.5px; padding-left: 10px; } .ask p { margin-right: 0; } .ask button { min-width: 38px; } }
 @media (max-height: 480px) { .ask { position: absolute; top: calc(max(100svh, 480px) + 12px); bottom: auto; } }
