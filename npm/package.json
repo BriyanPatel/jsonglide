@@ -1,7 +1,7 @@
 {
   "name": "jsonglide",
-  "version": "0.1.0",
-  "description": "Opens a JSON file as a map in your browser. Made for large files. The file stays on your computer.",
+  "version": "0.1.1",
+  "description": "Beta. Opens a JSON file as a map in your browser. Made for large files. The file stays on your computer.",
   "keywords": ["json", "json-viewer", "viewer", "visualize", "graph", "map", "large-files", "cli"],
   "homepage": "https://jsonglide.keyframery.com",
   "repository": {

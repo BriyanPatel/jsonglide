@@ -166,7 +166,7 @@ img, video { display: block; max-width: 100%; }
 .top::before { content: ""; position: absolute; inset: 0 0 -40px; pointer-events: none; background: linear-gradient(var(--top) 34%, color-mix(in srgb, var(--top) 72%, transparent) 62%, transparent); opacity: 0; transition: opacity 260ms linear; }
 .away .top::before { opacity: 1; }
 .top .wide { position: relative; max-width: none; height: 100%; display: flex; align-items: center; gap: 28px; }
-.mark { display: flex; } .mark .logo { height: 22px; width: auto; } .mark .logo path { stroke: none; } .logo-card { fill: var(--accent); }
+.mark { display: flex; align-items: center; gap: 9px; text-decoration: none; } .beta { padding: 3px 7px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--thin); color: var(--ink-2); font-size: 12.5px; font-weight: 600; line-height: 1.15; } .mark .logo { height: 22px; width: auto; } .mark .logo path { stroke: none; } .logo-card { fill: var(--accent); }
 .top nav { display: flex; gap: 24px; margin-left: 14px; font-size: 15px; }
 .top nav a, .quiet { text-decoration: none; padding: 8px 0; opacity: .82; font-size: 15px; white-space: nowrap; transition: opacity 160ms; }
 .top-end { margin-left: auto; display: flex; align-items: center; gap: 14px; }
@@ -177,7 +177,7 @@ img, video { display: block; max-width: 100%; }
 .ask p { margin-right: 8px; } .ask button { min-width: 44px; height: 34px; border-radius: 8px; color: var(--ink); font-weight: 600; }
 @media (hover: hover) { .ask button:hover { background: var(--press); } }
 @media (max-width: 900px) { .ask { left: 0; right: 0; margin-inline: auto; width: max-content; bottom: 9px; font-size: 14px; } }
-@media (max-width: 380px) { .top .wide { gap: 10px; padding-inline: 18px; } .top-end { gap: 2px; } .mark .logo { height: 17px; } .top .button { padding: 0 11px; } }
+@media (max-width: 380px) { .top .wide { gap: 10px; padding-inline: 18px; } .top-end { gap: 2px; } .mark { gap: 6px; } .mark .logo { height: 17px; } .beta { padding: 2px 5px; font-size: 11.5px; } .top .button { padding: 0 11px; } }
 @media (max-width: 360px) { .ask { font-size: 12.5px; padding-left: 10px; } .ask p { margin-right: 0; } .ask button { min-width: 38px; } }
 @media (max-height: 480px) { .ask { position: absolute; top: calc(max(100svh, 480px) + 12px); bottom: auto; } }
 .counter { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }

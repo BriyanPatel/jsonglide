@@ -1,5 +1,7 @@
 # jsonglide
 
+> **Beta.** JSONGlide is new and not stable yet. Keep a copy of the files you edit, and please [report what goes wrong](https://github.com/BriyanPatel/jsonglide/issues).
+
 Opens a JSON file as a map in your browser. Made for large files.
 
 ```sh

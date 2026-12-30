@@ -1,5 +1,7 @@
 # JSONGlide for Visual Studio Code
 
+> **Beta.** JSONGlide is new and not stable yet. Keep a copy of the files you edit, and please [report what goes wrong](https://github.com/BriyanPatel/jsonglide/issues).
+
 See a JSON file as a map, beside its text. Pan, zoom, fold, search, and edit values on the map. It is made for large files.
 
 ![The text of a JSON file at the left and its map at the right. A selected value is marked in both.](docs/map-light.png)

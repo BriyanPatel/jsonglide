@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.1
+
+Marked as a beta. Nothing else changed.
+
 ## 0.1.0
 
 First version.

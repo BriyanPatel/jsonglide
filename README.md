@@ -1,5 +1,7 @@
 # JSONGlide
 
+> **Beta.** JSONGlide is new and not stable yet. Keep a copy of the files you edit, and please [report what goes wrong](https://github.com/BriyanPatel/jsonglide/issues).
+
 **Fly through huge JSON files.**
 
 JSONGlide turns a JSON file into a map you can move through. It runs in the browser, on computers and phones. It is made for large files: a file with 50,000 cards is on the screen after 0.14 seconds and moves at about 60 frames a second.
@@ -15,7 +17,7 @@ Your file is read inside the tab. The page is not allowed to talk to any server,
 - **In the browser:** [jsonglide.keyframery.com/app/](https://jsonglide.keyframery.com/app/)
 - **In the terminal:** `npx jsonglide data.json`, see [npm](npm/README.md)
 - **In VS Code:** the extension JSONGlide, see [vscode](vscode/README.md)
-- **As a file:** download `index.html` from the [latest release](https://github.com/BriyanPatel/jsonglide/releases/latest) and open it in a browser. It is the whole program in one file. It needs no server and no installation, and does not depend on your system. So far it was tested on macOS only.
+- **As a file:** download `index.html` from the [latest release](https://github.com/BriyanPatel/jsonglide/releases) and open it in a browser. It is the whole program in one file. It needs no server and no installation, and does not depend on your system. So far it was tested on macOS only.
 
 ### Build it yourself
 
